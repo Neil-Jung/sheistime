@@ -291,6 +291,9 @@ button { font-family: var(--font-b); cursor: pointer; }
 }
 .mode:active { transform: translateY(2px); }
 .mode:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+#btnAuto { pointer-events: auto; min-height: 48px; padding: 0 20px; border-radius: 999px; border: 3px solid var(--gold); background: rgba(18, 24, 58, 0.92); color: var(--paper); font-family: var(--font-d); font-size: 19px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+#btnAuto[hidden] { display: none; }
+#btnAuto:active { transform: translateY(2px); }
 .vscfg { display: flex; gap: 8px; margin: 8px 0 0; }
 .vscfg[hidden] { display: none; }
 .vsc { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 4px; border-radius: 14px; border: 2px solid rgba(255, 246, 224, 0.25); background: rgba(255, 246, 224, 0.06); }
@@ -379,6 +382,7 @@ button { font-family: var(--font-b); cursor: pointer; }
     <div class="pcard p0" id="barL"><div class="top"><span class="nm" id="nmL">하양이</span><em class="role" id="roleL">나</em><b class="cnt" id="cntL">5</b></div><span class="icons" id="icoL"></span></div>
     <div class="pcard p1" id="barR"><div class="top"><span class="nm" id="nmR">까망이</span><em class="role" id="roleR">컴퓨터</em><b class="cnt" id="cntR">5</b></div><span class="icons" id="icoR"></span></div>
     <div id="turn" class="free p0"><svg class="arw" viewBox="0 0 20 24" aria-hidden="true"><path d="M17 2 L3 12 L17 22 Z" fill="currentColor"/></svg><span class="ring"><svg viewBox="0 0 40 40" aria-hidden="true"><circle class="bg" cx="20" cy="20" r="16"/><circle class="arc" id="turnArc" cx="20" cy="20" r="16"/></svg><b id="turnNum">10</b><i></i></span><span class="txt" id="turnTxt">내 차례</span></div>
+    <button id="btnAuto" class="pill-btn" type="button" hidden>알 자동 배치</button>
     <div id="coach" class="off">뒤로 쭉 당겼다가 놓아요!</div>
     <div id="toast" role="status"></div>
     <div id="keys" class="hide">
@@ -511,7 +515,7 @@ const CFG = {
   STEP: 1 / 240,        // fixed physics step (s)
   R: 15, BOSS_R: 22,    // stone radii
   E: 0.88,              // stone-stone restitution
-  VMAX: 820,            // launch speed at full pull (u/s)
+  VMAX: 580,            // launch speed at full pull (u/s): a full-power slide goes ~320 units, so very distant stones cannot be knocked out in one shot
   FRIC: 520,            // constant deceleration (u/s^2)
   SLIP: 0.65, STICKY: 1.4,
   REST: 8,              // below this speed a stone stops dead
@@ -774,6 +778,7 @@ function Match(L, rng, two, vsN) {
   this.fallT = reduceMotion ? 0.2 : CFG.FALL_T;
   this.flick = null; this.knockPts = 0; this.knocked = 0; this.maxK = 0; this.lost = 0; this.crossHits = 0; this.rivalShots = 0;
   this.stones = two ? layoutVs(vsN ? vsN[0] : 5, vsN ? vsN[1] : 5) : layoutStones(P.n, P.mod === 0, 5);
+  this.vsHand = false;   // 2P: stones wait in hand (st 3) until the players place them
 }
 Match.prototype.clone = function () {
   const c = Object.create(Match.prototype);
@@ -1037,7 +1042,7 @@ const el = {
   scrTitle: $('scrTitle'), scrPause: $('scrPause'), scrOver: $('scrOver'), scrVs: $('scrVs'), tBest: $('tBest'),
   rTitle: $('rTitle'), rScore: $('rScore'), rBadge: $('rBadge'), rWins: $('rWins'), rKnock: $('rKnock'), rCombo: $('rCombo'), rBest: $('rBest'),
   mascot: $('mascot'), mascot2: $('mascot2'),
-  btnM1: $('btnM1'), btnM2: $('btnM2'), modeLine: $('modeLine'), bestLine: $('bestLine'), tHook: $('tHook'), howto1: $('howto1'), howto2: $('howto2'), vsCfg: $('vsCfg'), vsN0: $('vsN0'), vsN1: $('vsN1'),
+  btnAuto: $('btnAuto'), btnM1: $('btnM1'), btnM2: $('btnM2'), modeLine: $('modeLine'), bestLine: $('bestLine'), tHook: $('tHook'), howto1: $('howto1'), howto2: $('howto2'), vsCfg: $('vsCfg'), vsN0: $('vsN0'), vsN1: $('vsN1'),
   vTitle: $('vTitle'), vL: $('vL'), vR: $('vR'), vsL: $('vsL'), vsR: $('vsR'), vLine: $('vLine'),
 };
 function place(node, x, y, w, h) {
@@ -1063,7 +1068,7 @@ function layout() {
   for (const n of [el.scoreBox, el.pillLevel, el.pillBest]) n.style.display = vs ? 'none' : '';
   if (!wide) {
     const topY = sat + 8, cardH = 70, cardsY0 = topY + 56;
-    const bottomNeed = 54 + 8 + (vs ? 0 : 30 + 8 + 34) + 6;
+    const bottomNeed = 54 + 8 + (vs ? 56 : 30 + 8 + 34) + 6;
     const availH = H - (cardsY0 + cardH + 10) - sab - bottomNeed;
     B = Math.floor(clamp(Math.min(W - sal - sar - 24, availH), 180, 640));
     const used = cardsY0 + cardH + 10 + B + bottomNeed + sab;
@@ -1117,6 +1122,7 @@ function placeTurn() {
   t.style.transform = ''; t.style.translate = ''; t.style.width = '';
   t.style.left = Math.round(pos.x) + 'px'; t.style.top = Math.round(pos.y) + 'px'; t.style.right = 'auto';
   if (pos.center) t.style.translate = '-50% 0';
+  const ab = el.btnAuto; ab.style.left = Math.round(pos.x) + 'px'; ab.style.top = Math.round(pos.y + 62) + 'px'; ab.style.right = 'auto'; ab.style.translate = pos.center ? '-50% 0' : '';
   const w = t.offsetWidth, avail = LAY.turnAvail;
   if (w > avail && w > 0) { const k = avail / w; t.style.transformOrigin = pos.center ? 'center top' : 'left top'; t.style.transform = 'scale(' + k.toFixed(3) + ')'; }
 }
@@ -1454,7 +1460,7 @@ function buildIcons(m) {
   updateCounts(m, -1);
 }
 function updateCounts(m, popSide) {
-  const vs = S.mode === '2p', a = m.count(0), b = m.count(1);
+  const vs = S.mode === '2p', a = m.vsHand ? m.stones.filter((q) => !q.side && q.st !== 2).length : m.count(0), b = m.vsHand ? m.stones.filter((q) => q.side && q.st !== 2).length : m.count(1);
   el.cntL.textContent = a; el.cntR.textContent = b;
   el.barL.setAttribute('aria-label', (vs ? '1P 하양이' : '내') + ' 알 ' + a + '개'); el.barR.setAttribute('aria-label', (vs ? '2P 까망이' : '까망이') + ' 알 ' + b + '개');
   if (popSide === 0) restartAnim(el.cntL, 'pop'); else if (popSide === 1) restartAnim(el.cntR, 'pop');
@@ -1491,6 +1497,7 @@ function toast(txt, warn) {
   el.toast.textContent = txt; el.toast.classList.toggle('warn', !!warn); el.toast.classList.add('show'); S.toastT = 1.7;
 }
 function setScreen(name) {
+  if (name !== 'play') el.btnAuto.hidden = true;
   el.scrTitle.hidden = name !== 'title'; el.scrPause.hidden = name !== 'pause'; el.scrOver.hidden = name !== 'over'; el.scrVs.hidden = name !== 'vs';
   el.hud.hidden = name === 'title' || name === 'over' || name === 'vs';
   if (!el.hud.hidden) layout();
@@ -1519,7 +1526,7 @@ function setMode(mode, save) {
   setNames(); layout();
 }
 function updateKeysUI() {
-  const show = LAY.wide && LAY.keysRoom && S.phase !== 'title' && inputMode !== 'touch';
+  const show = LAY.wide && LAY.keysRoom && S.phase !== 'title' && S.phase !== 'place' && inputMode !== 'touch';
   el.keys.classList.toggle('hide', !show);
   el.keys.classList.toggle('quiet', !kst.used);
 }
@@ -1567,7 +1574,7 @@ function startMatch() {
     el.inSub.textContent = P.mod === 0 ? '이번 판은 왕까망이 나와요! 크고 묵직해요' : P.mod === 1 ? '판에 왁스를 칠했어요. 알이 쭉쭉 미끄러져요' : P.mod === 2 ? '판에 젤리가 묻었어요. 알이 금방 멈춰요'
       : S.level === 1 ? '까망이 알 ' + P.n + '개를 모두 떨어뜨려 봐요' : '까망이 알이 ' + P.n + '개 나왔어요';
   }
-  el.intro.hidden = false;
+  el.intro.hidden = false; el.btnAuto.hidden = true;
   el.tally.hidden = true;
   setTurn('none'); updateKeysUI();
 }
@@ -1576,6 +1583,77 @@ function skipIntro() {
   for (const st of S.match.stones) st.drop = 0;
   S.t = CFG.INTRO_T;
 }
+// ---- 2P placement: the players take turns putting one stone each on their own half ----
+function inHand(side) { return S.match.stones.filter((q) => q.st === 3 && q.side === side); }
+function placeOk(side, x, y, skip) {
+  const m = S.match, r = m.stones[0].r, H = m.H, sg = side ? 1 : -1;
+  if (sg * x < r + 12 || sg * x > H - r - 4 || Math.abs(y) > H - r - 4) return false;
+  for (const o of m.stones) if (o !== skip && o.st === 0 && Math.hypot(o.x - x, o.y - y) < 2 * r + 1) return false;
+  return true;
+}
+function enterPlace() {
+  const m = S.match;
+  for (const st of m.stones) { st.st = 3; st.drop = 0; }
+  m.vsHand = true; S.phase = 'place'; S.t = 0; S.placeSide = S.first;
+  updateCounts(m, -1); placeTurnUI(); updateKeysUI();
+}
+function placeTurnUI() {
+  const m = S.match, side = S.placeSide, left = inHand(side).length;
+  S.turnSide = side;
+  setTurn(side ? 'p1' : 'p0', true);
+  el.turnTxt.textContent = (side ? '2P' : '1P') + ' 놓기 ' + left + '개';
+  el.btnAuto.hidden = false; el.btnAuto.textContent = '남은 알 자동 배치';
+  placeTurn();
+  if (!S.placeHinted) { S.placeHinted = true; toast('내 쪽을 눌러 알을 놓아요', false); }
+}
+function nextPlacer() {
+  const m = S.match, o = 1 - S.placeSide;
+  if (inHand(o).length) S.placeSide = o;
+  else if (!inHand(S.placeSide).length) return false;
+  return true;
+}
+function putStone(side, x, y) {
+  const m = S.match, h = inHand(side)[0];
+  if (!h) return;
+  h.x = x; h.y = y; h.vx = h.vy = 0; h.st = 0; h.drop = 0.29; Sound.count();
+  updateCounts(m, -1);
+}
+function afterPlace() {
+  if (!nextPlacer()) { finishPlace(); return; }
+  placeTurnUI();
+}
+function finishPlace() {
+  el.btnAuto.hidden = true; S.match.vsHand = false;
+  for (const st of S.match.stones) { st.hop = 0; }
+  updateCounts(S.match, -1);
+  S.turnSide = S.first; startPlayerTurn();
+}
+function placeTap(x, y) {
+  const m = S.match, side = S.placeSide, sc = LAY.s;
+  // tapping one of your own stones picks it up again
+  for (const st of m.stones) {
+    if (st.st !== 0 || st.side !== side) continue;
+    if (Math.hypot(x - px(st.x), y - py(st.y)) <= Math.max(st.r * sc + 6, 22)) { st.st = 3; Sound.count(); updateCounts(m, -1); placeTurnUI(); return true; }
+  }
+  const wx = (x - LAY.cx) / sc, wy = (y - LAY.cy) / sc;
+  if (!inHand(side).length) return false;
+  if (!placeOk(side, wx, wy, null)) { toast(Math.abs(wx) < 40 ? '가운데는 못 놓아요' : '거긴 못 놓아요', true); return true; }
+  putStone(side, wx, wy); afterPlace();
+  return true;
+}
+function autoPlace() {
+  const m = S.match, side = S.placeSide, sg = side ? 1 : -1;
+  const h = inHand(side), r = m.stones[0].r;
+  let tries = 0;
+  for (const st of h) {
+    for (; tries < 4000; tries++) {
+      const x = sg * (r + 20 + this_rng() * (m.H - 2 * r - 30)), y = (this_rng() * 2 - 1) * (m.H - r - 6);
+      if (placeOk(side, x, y, null)) { putStone(side, x, y); break; }
+    }
+  }
+  afterPlace();
+}
+const this_rng = () => Math.random();
 function startPlayerTurn() { S.turnSide = S.mode === '2p' ? S.turnSide : 0; beginTurn(); }
 // the first player's turn starts a round: the board may shrink before they aim
 function beginTurn() {
@@ -1927,7 +2005,7 @@ function advance(dtReal) {
   switch (S.phase) {
     case 'intro':
       S.t += dl;
-      if (S.t >= CFG.INTRO_T) { el.intro.hidden = true; startPlayerTurn(); }
+      if (S.t >= CFG.INTRO_T) { el.intro.hidden = true; if (S.mode === '2p') enterPlace(); else startPlayerTurn(); }
       break;
     case 'aim': {
       S.t += dl;
@@ -2028,10 +2106,18 @@ function drawBoard(c, m) {
   }
 }
 const order = [];
+function drawPlaceZone(c, m) {
+  const s = LAY.s, side = S.placeSide, sg = side ? 1 : -1, r = m.stones[0].r, a = r + 12, b = m.H - r - 4;
+  const x0 = px(sg > 0 ? a : -b), w = (b - a) * s, y0 = py(-b), h = 2 * b * s, k = reduceMotion ? 0.5 : (Math.sin(S.clock * 4) + 1) / 2;
+  c.save(); c.fillStyle = side ? 'rgba(127,208,255,' + (0.14 + 0.08 * k).toFixed(2) + ')' : 'rgba(255,143,184,' + (0.16 + 0.08 * k).toFixed(2) + ')';
+  c.strokeStyle = side ? '#7fd0ff' : PINK; c.lineWidth = 2.5; c.setLineDash([8, 6]); c.lineDashOffset = reduceMotion ? 0 : -S.clock * 20;
+  c.fillRect(x0, y0, w, h); c.strokeRect(x0, y0, w, h); c.restore();
+}
 function drawStones(c, m) {
   const s = LAY.s;
+  if (S.phase === 'place') drawPlaceZone(c, m);
   order.length = 0;
-  for (const st of m.stones) if (st.st !== 2 && st.drop < 0.3) order.push(st);
+  for (const st of m.stones) if (st.st !== 2 && st.st !== 3 && st.drop < 0.3) order.push(st);
   order.sort((a, b) => (a.st - b.st) || (a.y - b.y));
   const aimS = aim.on && aim.s ? aim.s : null, teleS = S.phase === 'think' && S.t >= m.P.think && S.rShot ? S.rShot.s : null;
   for (const st of order) {   // contact shadows first
@@ -2231,6 +2317,7 @@ function pressAt(src, id, x, y, isTouch) {
   if (S.paused) return false;
   if (S.phase === 'intro') { lastPressAt = now; skipIntro(); return true; }
   if (S.phase === 'result') { lastPressAt = now; skipResult(); return true; }
+  if (S.phase === 'place') { lastPressAt = now; return placeTap(x, y); }
   if (!canAim()) return false;
   const st = pickStone(x, y);
   if (!st) return false;
@@ -2402,6 +2489,7 @@ onTap($('btnM1'), () => { Sound.ensure(); Sound.ui(); setMode('1p', true); });
 onTap($('btnM2'), () => { Sound.ensure(); Sound.ui(); setMode('2p', true); });
 onTap($('btnAgain'), () => startRun());
 onTap($('btnRematch'), () => startVs(true));
+onTap(el.btnAuto, () => { if (S.phase === 'place' && !S.paused) autoPlace(); });
 onTap($('vsM0'), () => stepVsN(0, -1)); onTap($('vsP0'), () => stepVsN(0, 1));
 onTap($('vsM1'), () => stepVsN(1, -1)); onTap($('vsP1'), () => stepVsN(1, 1));
 onTap($('btnVsTitle'), () => { Sound.ensure(); Sound.ui(); toTitle(); });

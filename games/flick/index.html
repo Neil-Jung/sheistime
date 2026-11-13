@@ -104,6 +104,7 @@ button { font-family: var(--font-b); cursor: pointer; }
   content: ''; position: absolute; left: 4px; top: -7px; width: 14px; height: 7px; background: #ffd166;
   clip-path: polygon(0 100%, 0 20%, 25% 60%, 50% 0, 75% 60%, 100% 20%, 100% 100%);
 }
+.icons.sm .ico { width: var(--isz); height: var(--isz); border-width: 1.5px; }
 .ico.gone { background: transparent; border: 2px dashed rgba(255, 246, 224, 0.35); }
 .ico.boss.gone::before { display: none; }
 .ico.lose { animation: icoOut 0.5s ease-out; }
@@ -290,6 +291,14 @@ button { font-family: var(--font-b); cursor: pointer; }
 }
 .mode:active { transform: translateY(2px); }
 .mode:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+.vscfg { display: flex; gap: 8px; margin: 8px 0 0; }
+.vscfg[hidden] { display: none; }
+.vsc { flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 4px 4px; border-radius: 14px; border: 2px solid rgba(255, 246, 224, 0.25); background: rgba(255, 246, 224, 0.06); }
+.vsc .lbl { font-size: 12.5px; color: var(--paper-dim); white-space: nowrap; }
+.vsc b { min-width: 26px; text-align: center; font-family: var(--font-d); font-weight: normal; font-size: 24px; line-height: 1; padding-top: 3px; color: var(--paper); }
+.stp { width: 44px; height: 44px; flex: none; border-radius: 12px; border: 2px solid rgba(255, 246, 224, 0.5); background: rgba(255, 246, 224, 0.1); color: var(--paper); font-family: var(--font-d); font-size: 26px; line-height: 1; padding: 0; cursor: pointer; touch-action: manipulation; }
+.stp:active { transform: translateY(2px); }
+.stp:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .mode-line { margin: 8px 0 0; font-size: 14px; color: var(--paper-dim); line-height: 1.35; min-height: 2.7em; }
 .best-line[hidden] { display: none; }
 .howto[hidden] { display: none; }
@@ -414,6 +423,10 @@ button { font-family: var(--font-b); cursor: pointer; }
             <span class="mi"><i class="ico"></i><i class="ico"></i><i class="ico b"></i><i class="ico b"></i></span><b>둘이서</b><small>친구와 번갈아 튕겨요</small>
           </button>
         </div>
+        <div class="vscfg" id="vsCfg" hidden>
+          <div class="vsc"><span class="lbl">1P</span><button type="button" class="stp" id="vsM0" aria-label="1P 알 줄이기">−</button><b id="vsN0">7</b><button type="button" class="stp" id="vsP0" aria-label="1P 알 늘리기">+</button></div>
+          <div class="vsc"><span class="lbl">2P</span><button type="button" class="stp" id="vsM1" aria-label="2P 알 줄이기">−</button><b id="vsN1">7</b><button type="button" class="stp" id="vsP1" aria-label="2P 알 늘리기">+</button></div>
+        </div>
         <p class="mode-line" id="modeLine">컴퓨터와 한 판씩 이겨 올라가요</p>
         <p class="best-line" id="bestLine">최고 기록 <b id="tBest">-</b></p>
         <button class="btn" id="btnStart" type="button">시작하기</button>
@@ -507,10 +520,13 @@ const CFG = {
   FALL_T: 0.45, SIM_CAP: 8, MAX_ROUNDS: 40,
   TUTORIAL_VCAP: 450,   // match 1: the rival never shoots harder than this
   INTRO_T: 1.4, THINK_JIT: 0, TELEGRAPH: 0.5,
+  GUIDE_LEN: 70,        // the aim guide only reaches this far (board units)
+  VS_MIN: 3, VS_MAX: 12,   // 2P: stones each side may bring
   KEY_ROT: 1.2, KEY_ROT_FAST: 3, KEY_POW: 1.5,
 };
 const KEY_BEST = 'arcade.flick.best';
 const KEY_MUTE = 'arcade.flick.muted';
+const KEY_VSN = 'arcade.flick.vsn';     // 2P stone counts, e.g. '7,7'
 const KEY_MODE = 'arcade.flick.mode';   // last chosen mode on the title: '1p' | '2p' (two-player games are never recorded)
 const TAU = Math.PI * 2;
 const FONT_D = '"Jua", "Gowun Dodum", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
@@ -571,6 +587,11 @@ function mulberry32(a) {
 }
 function gauss(rng) { let u = 0; while (!u) u = rng(); const v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(TAU * v); }
 function fmtNum(n) { try { return Math.floor(n).toLocaleString('ko-KR'); } catch (e) { return String(Math.floor(n)); } }
+function readVsN() {
+  const a = String(store.get(KEY_VSN, '7,7')).split(',').map((v) => parseInt(v, 10));
+  const f = (v) => (isFinite(v) ? Math.min(CFG.VS_MAX, Math.max(CFG.VS_MIN, v)) : 7);
+  return [f(a[0]), f(a[1])];
+}
 function readBest() { const v = parseInt(store.get(KEY_BEST, ''), 10); return isFinite(v) && v > 0 ? v : 0; }
 function restartAnim(node, cls) { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
 function buzz(p) {   // haptics only after a real tap (browsers log an error otherwise)
@@ -708,8 +729,8 @@ const Sound = {
 // =====================================================================
 // WORLD: stones, physics, rules (rendering-free so the QA hook can run it headless)
 // =====================================================================
-function makeStone(id, side, x, y, boss) {
-  const r = boss ? CFG.BOSS_R : CFG.R;
+function makeStone(id, side, x, y, boss, rad) {
+  const r = boss ? CFG.BOSS_R : (rad || CFG.R);
   return {
     id, side, boss: !!boss, x, y, vx: 0, vy: 0, r, m: r * r, st: 0, ft: 0, mv: false,   // st: 0 on board, 1 falling, 2 gone
     ex: '', et: 0, sqT: 0, sqA: 0, sqK: 0, bl: 2.5 + Math.random() * 2.5, blk: 0, sweat: 0, hop: 0, drop: 0, wob: 0, lookX: 0, lookY: 0, spin: 0,
@@ -729,14 +750,30 @@ function layoutStones(nEn, boss, nMe) {
   return st;
 }
 
-function Match(L, rng, two) {
+// 2P: smaller stones when many are brought; each side fills one or two columns facing the other army
+function vsRadius(n) { return n <= 5 ? CFG.R : n <= 7 ? 12 : n <= 9 ? 10.5 : 9; }
+function layoutVs(n0, n1) {
+  const r = vsRadius(Math.max(n0, n1)), st = [];
+  let id = 0;
+  for (const side of [0, 1]) {
+    const n = side ? n1 : n0, cols = n <= 5 ? 1 : 2, pitch = 2 * r + 5, sgn = side ? 1 : -1;
+    const per = cols === 1 ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)];
+    const sp = Math.min(2 * r + 7, 240 / Math.max(1, per[0] - 1 + 0.5));
+    per.forEach((k, ci) => {
+      const x = sgn * (cols === 1 ? 105 : 105 + (ci === 0 ? -1 : 1) * pitch / 2);
+      for (let i = 0; i < k; i++) st.push(makeStone(id++, side, x, (i - (k - 1) / 2) * sp, false, r));
+    });
+  }
+  return st;
+}
+function Match(L, rng, two, vsN) {
   const P = two ? Object.assign({}, VS_PARAMS) : levelParams(L);
   this.L = L; this.P = P; this.rng = rng; this.two = !!two;
   this.A = CFG.FRIC * (P.mod === 1 ? CFG.SLIP : P.mod === 2 ? CFG.STICKY : 1);
   this.H = CFG.H0; this.round = 0; this.simT = 0; this.quiet = true; this.rec = null;
   this.fallT = reduceMotion ? 0.2 : CFG.FALL_T;
   this.flick = null; this.knockPts = 0; this.knocked = 0; this.maxK = 0; this.lost = 0; this.crossHits = 0; this.rivalShots = 0;
-  this.stones = layoutStones(P.n, P.mod === 0, 5);
+  this.stones = two ? layoutVs(vsN ? vsN[0] : 5, vsN ? vsN[1] : 5) : layoutStones(P.n, P.mod === 0, 5);
 }
 Match.prototype.clone = function () {
   const c = Object.create(Match.prototype);
@@ -1000,7 +1037,7 @@ const el = {
   scrTitle: $('scrTitle'), scrPause: $('scrPause'), scrOver: $('scrOver'), scrVs: $('scrVs'), tBest: $('tBest'),
   rTitle: $('rTitle'), rScore: $('rScore'), rBadge: $('rBadge'), rWins: $('rWins'), rKnock: $('rKnock'), rCombo: $('rCombo'), rBest: $('rBest'),
   mascot: $('mascot'), mascot2: $('mascot2'),
-  btnM1: $('btnM1'), btnM2: $('btnM2'), modeLine: $('modeLine'), bestLine: $('bestLine'), tHook: $('tHook'), howto1: $('howto1'), howto2: $('howto2'),
+  btnM1: $('btnM1'), btnM2: $('btnM2'), modeLine: $('modeLine'), bestLine: $('bestLine'), tHook: $('tHook'), howto1: $('howto1'), howto2: $('howto2'), vsCfg: $('vsCfg'), vsN0: $('vsN0'), vsN1: $('vsN1'),
   vTitle: $('vTitle'), vL: $('vL'), vR: $('vR'), vsL: $('vsL'), vsR: $('vsR'), vLine: $('vLine'),
 };
 function place(node, x, y, w, h) {
@@ -1358,6 +1395,7 @@ const S = {
   level: 1, startLevel: Math.max(1, +QS.get('level') || 1), score: 0, shown: 0, best: readBest(), bestAtStart: 0,
   wins: 0, knocked: 0, maxCombo: 0, near: 0, draws: 0, shots: 0,
   match: null, res: '', lastSide: -1,
+  vsN: readVsN(),         // 2P: [white stones, black stones]
   mode: store.get(KEY_MODE, '1p') === '2p' ? '2p' : '1p',   // 1p: vs the computer, 2p: two players taking turns on one screen
   turnSide: 0,    // 2p: whose stones may be flicked now
   tSide: 0,       // which side the turn banner points at
@@ -1402,6 +1440,11 @@ function uiLevel() { el.hLevel.textContent = S.level; }
 function humanSide() { return S.mode === '2p' ? S.turnSide : 0; }
 function buildIcons(m) {
   el.icoL.innerHTML = ''; el.icoR.innerHTML = ''; S.icons = {};
+  const nL = m.stones.filter((q) => !q.side).length, nR = m.stones.length - nL;
+  for (const [box, n] of [[el.icoL, nL], [el.icoR, nR]]) {
+    box.classList.toggle('sm', n > 6);
+    if (n > 6) box.style.setProperty('--isz', Math.max(9, Math.min(17, Math.floor(138 / n) - 3)) + 'px');
+  }
   for (const st of m.stones) {
     const i = document.createElement('span');
     i.className = 'ico' + (st.side ? ' b' : '') + (st.boss ? ' boss' : '');
@@ -1452,15 +1495,27 @@ function setScreen(name) {
   el.hud.hidden = name === 'title' || name === 'over' || name === 'vs';
   if (!el.hud.hidden) layout();
 }
+function showVsN() { el.vsN0.textContent = S.vsN[0]; el.vsN1.textContent = S.vsN[1]; }
+function stepVsN(side, d) {
+  const v = Math.min(CFG.VS_MAX, Math.max(CFG.VS_MIN, S.vsN[side] + d));
+  if (v === S.vsN[side]) return;
+  S.vsN[side] = v; store.set(KEY_VSN, S.vsN.join(',')); showVsN();
+  el.modeLine.textContent = vsLine();
+}
+function vsLine() {
+  const a = S.vsN[0], b = S.vsN[1];
+  return a === b ? '알 ' + a + '개씩, 번갈아 튕겨요. 왼쪽이 1P 하양이, 오른쪽이 2P 까망이예요' : '1P ' + a + '개 · 2P ' + b + '개! 알이 적은 쪽이 불리하니 실력 차는 알 개수로 맞춰요';
+}
 function setMode(mode, save) {
   S.mode = mode === '2p' ? '2p' : '1p';
   if (save) store.set(KEY_MODE, S.mode);
   const vs = S.mode === '2p';
   el.btnM1.classList.toggle('on', !vs); el.btnM2.classList.toggle('on', vs);
   el.btnM1.setAttribute('aria-checked', String(!vs)); el.btnM2.setAttribute('aria-checked', String(vs));
+  el.vsCfg.hidden = !vs; showVsN();
   el.howto1.hidden = vs; el.howto2.hidden = !vs; el.bestLine.hidden = vs;
   el.tHook.textContent = vs ? '친구와 번갈아 튕겨서 상대 알을 판 밖으로 떨어뜨려요!' : '하얀 알을 튕겨서 까만 알을 판 밖으로 떨어뜨려요!';
-  el.modeLine.textContent = vs ? '한 화면에서 번갈아 튕겨요. 왼쪽이 1P 하양이, 오른쪽이 2P 까망이예요' : '컴퓨터와 한 판씩 이겨 올라가요';
+  el.modeLine.textContent = vs ? vsLine() : '컴퓨터와 한 판씩 이겨 올라가요';
   setNames(); layout();
 }
 function updateKeysUI() {
@@ -1494,10 +1549,10 @@ function startVs(rematch) {
 }
 function startMatch() {
   const vs = S.mode === '2p';
-  const m = new Match(S.level, simRng, vs);
+  const m = new Match(S.level, simRng, vs, S.vsN);
   S.match = m; S.res = ''; S.phase = 'intro'; S.t = 0; S.acc = 0; S.hvis = m.H; S.hfrom = m.H; S.hto = m.H; S.hT = 1; S.preview = 0;
   S.rShot = null; S.slowT = 0; S.hitStop = 0; S.coach = false; aim.on = false; cancelDrag(); S.turnSide = S.first;
-  for (const st of m.stones) st.drop = 0.3 + 0.075 * st.id;
+  for (const st of m.stones) st.drop = 0.3 + 0.075 * Math.min(st.id, 11);
   m.rec = [];
   buildFace(m.P.mod);
   buildIcons(m); uiLevel(); uiScore(false);
@@ -2035,29 +2090,19 @@ function traceShot(m, s, ang, v) {
   return { len: stop, hit: null, gx: s.x + dx * stop, gy: s.y + dy * stop, stop };
 }
 function drawGuide(c, m, s, ang, v, col, grey) {
+  // a short fixed-length hint: it shows the direction but never where the shot ends or what it hits
   const sc = LAY.s, tr = traceShot(m, s, ang, v);
-  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const dx = Math.cos(ang), dy = Math.sin(ang), L = Math.min(tr.len, CFG.GUIDE_LEN);
   const sx = px(s.x) + dx * s.r * sc, sy = py(s.y) + dy * s.r * sc;
-  const ex = px(s.x + dx * tr.len), ey = py(s.y + dy * tr.len);
+  const ex = px(s.x + dx * (s.r + L)), ey = py(s.y + dy * (s.r + L));
   c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
   c.setLineDash([6, 6]); c.lineDashOffset = reduceMotion ? 0 : -S.clock * 24;
   if (grey) { c.lineWidth = 4.5; c.strokeStyle = 'rgba(255,255,255,0.4)'; c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke(); }
   c.lineWidth = 2.5; c.strokeStyle = col; c.globalAlpha = 0.95;
   c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
   c.setLineDash([]);
-  if (tr.hit) {
-    const gx = px(tr.gx), gy = py(tr.gy);
-    c.globalAlpha = 0.55; c.lineWidth = 2; c.beginPath(); c.arc(gx, gy, s.r * sc, 0, TAU); c.stroke();
-    const t = tr.hit, ddx = t.x - tr.gx, ddy = t.y - tr.gy, dd = Math.hypot(ddx, ddy) || 1, ux = ddx / dd, uy = ddy / dd;
-    const ax0 = px(t.x), ay0 = py(t.y), ax1 = px(t.x + ux * (t.r + 36)), ay1 = py(t.y + uy * (t.r + 36));
-    c.globalAlpha = 0.95; c.lineWidth = 3; c.beginPath(); c.moveTo(px(t.x + ux * t.r), py(t.y + uy * t.r)); c.lineTo(ax1, ay1); c.stroke();
-    const hl = 8; c.beginPath(); c.moveTo(ax1, ay1); c.lineTo(ax1 - ux * hl - uy * hl * 0.6, ay1 - uy * hl + ux * hl * 0.6); c.moveTo(ax1, ay1); c.lineTo(ax1 - ux * hl + uy * hl * 0.6, ay1 - uy * hl - ux * hl * 0.6); c.stroke();
-    void ax0; void ay0;
-  } else {
-    const out = Math.abs(tr.gx) > m.H || Math.abs(tr.gy) > m.H;
-    c.strokeStyle = out && !grey ? DANGER : col; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(ex - 6, ey - 6); c.lineTo(ex + 6, ey + 6); c.moveTo(ex + 6, ey - 6); c.lineTo(ex - 6, ey + 6); c.stroke();
-  }
+  const hl = 9; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(ex - dx * hl - dy * hl * 0.6, ey - dy * hl + dx * hl * 0.6); c.lineTo(ex, ey); c.lineTo(ex - dx * hl + dy * hl * 0.6, ey - dy * hl - dx * hl * 0.6); c.stroke();
   c.restore();
 }
 function drawAim(c, m) {
@@ -2357,6 +2402,8 @@ onTap($('btnM1'), () => { Sound.ensure(); Sound.ui(); setMode('1p', true); });
 onTap($('btnM2'), () => { Sound.ensure(); Sound.ui(); setMode('2p', true); });
 onTap($('btnAgain'), () => startRun());
 onTap($('btnRematch'), () => startVs(true));
+onTap($('vsM0'), () => stepVsN(0, -1)); onTap($('vsP0'), () => stepVsN(0, 1));
+onTap($('vsM1'), () => stepVsN(1, -1)); onTap($('vsP1'), () => stepVsN(1, 1));
 onTap($('btnVsTitle'), () => { Sound.ensure(); Sound.ui(); toTitle(); });
 onTap($('btnResume'), () => resumeGame());
 onTap($('btnPauseRestart'), () => { Sound.ensure(); if (S.mode === '2p') startVs(false); else startRun(); });

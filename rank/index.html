@@ -72,25 +72,26 @@ function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&
 function unit(slug){ for (var i=0;i<GAMES.length;i++) if (GAMES[i][0]===slug) return GAMES[i][2]; return ''; }
 
 /* ---------- fireworks engine for ranks 1-5 ----------
-   One fixed canvas, thousands of hair-thin sparks kept in typed arrays (no shapes, only points).
-   Trails: the sim layer is faded a little every frame (destination-out). Glow: a 1/4-size copy is laid on top.
-   Colors add up (lighter). The initials get a hole so they stay crisp. Quality drops by itself on slow devices. */
+   One fixed canvas, thousands of hair-thin sparks in typed arrays (points only). The simulation runs on a fixed
+   60 Hz clock, so the speed never depends on frame rate, tab switches or how long the page has been open, and the
+   shots go off at a steady beat per rank. Trails: the sim layer is faded a little each step. Glow: a 1/4-size copy
+   is laid on top. Colors add up (lighter). Initials get a hole so they stay crisp. Quality lowers itself when slow. */
 var vis = document.getElementById('fx'), vx = vis.getContext('2d');
 var sim = document.createElement('canvas'), sx = sim.getContext('2d');
 var small = document.createElement('canvas'), smx = small.getContext('2d');
 var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 var PAL = ['#ff4d5e','#ffb347','#fff06a','#6bff9e','#4fd6ff','#b46bff','#ff7fc0','#ffffff'];
-var TIERS = { // fireworks per second, sparks per shot, spark brightness, max spread (px)
-  1: { fps: 2.4, size: 190, a: 1.00, speed: 8.2 },
-  2: { fps: 1.5, size: 140, a: 0.90, speed: 7.0 },
-  3: { fps: 0.95, size: 100, a: 0.80, speed: 6.0 },
-  4: { fps: 0.6,  size: 70,  a: 0.70, speed: 5.0 },
-  5: { fps: 0.35, size: 48,  a: 0.60, speed: 4.2 }
+var TIERS = { // shots per second (steady), sparks per shot, brightness, burst speed
+  1: { fps: 1.7,  size: 230, a: 1.00, speed: 8.4 },
+  2: { fps: 1.05, size: 170, a: 0.92, speed: 7.2 },
+  3: { fps: 0.72, size: 120, a: 0.82, speed: 6.2 },
+  4: { fps: 0.50, size: 84,  a: 0.72, speed: 5.2 },
+  5: { fps: 0.34, size: 58,  a: 0.62, speed: 4.4 }
 };
-var CAP = 9000, quality = 1, W = 0, H = 0, D = 1;
+var CAP = 9000, quality = 1, W = 0, H = 0, D = 1, STEP = 1000 / 60;
 var X = new Float32Array(CAP), Y = new Float32Array(CAP), VX = new Float32Array(CAP), VY = new Float32Array(CAP),
     LF = new Float32Array(CAP), DC = new Float32Array(CAP), GR = new Float32Array(CAP), CI = new Uint8Array(CAP), AL = new Float32Array(CAP);
-var N = 0, running = false, last = 0, ema = 16, acc = {}, holes = [], lastHole = 0;
+var N = 0, rafId = 0, last = 0, accT = 0, simT = 0, ema = 16.7, next = {}, nshot = 0, holes = [], lastHole = 0;
 function resize(){
   D = Math.min(window.devicePixelRatio || 1, 2) * quality; W = innerWidth; H = innerHeight;
   vis.width = sim.width = Math.round(W * D); vis.height = sim.height = Math.round(H * D);
@@ -103,61 +104,79 @@ function addSpark(x, y, vxx, vyy, life, dec, g, ci, a){
   X[i]=x; Y[i]=y; VX[i]=vxx; VY[i]=vyy; LF[i]=life; DC[i]=dec; GR[i]=g; CI[i]=ci; AL[i]=a;
 }
 function firework(cx, cy, tier){
-  var T = TIERS[tier], n = Math.round(T.size * Math.min(1, 0.55 + quality*0.45)), c1 = Math.floor(Math.random()*7), c2 = (c1 + 1 + Math.floor(Math.random()*5)) % 7;
-  if (Math.random() < 0.7) { // round (sphere) burst
-    for (var i=0;i<n;i++){ var ang = Math.random()*6.283, z = Math.random()*2-1, r = Math.sqrt(1-z*z), v = T.speed*(0.35+0.65*Math.sqrt(Math.random()));
-      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v - 0.2, 1, 0.011+Math.random()*0.012, 0.05, Math.random()<0.8?c1:c2, T.a*(0.6+Math.random()*0.4)); }
-  } else { // willow: slower, heavier, long drooping tails
-    for (var j=0;j<n;j++){ var a2 = Math.random()*6.283, v2 = T.speed*(0.25+0.45*Math.random());
-      addSpark(cx, cy, Math.cos(a2)*v2, Math.sin(a2)*v2 - 0.8, 1, 0.0048+Math.random()*0.005, 0.085, Math.random()<0.85?2:c1, T.a*(0.55+Math.random()*0.35)); }
+  var T = TIERS[tier], n = Math.round(T.size * Math.min(1, 0.55 + quality * 0.45));
+  var c1 = Math.floor(Math.random()*7), c2 = (c1 + 2 + Math.floor(Math.random()*4)) % 7, kind = Math.random(), i, ang, v, z, r;
+  if (kind < 0.45) { // round burst, two-tone
+    for (i=0;i<n;i++){ ang = Math.random()*6.283; z = Math.random()*2-1; r = Math.sqrt(1-z*z); v = T.speed*(0.4+0.6*Math.sqrt(Math.random()));
+      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v - 0.2, 1, 0.0085+Math.random()*0.0075, 0.045, Math.random()<0.7?c1:c2, T.a*(0.6+Math.random()*0.4)); }
+  } else if (kind < 0.7) { // willow: heavy, long drooping tails
+    for (i=0;i<n;i++){ ang = Math.random()*6.283; v = T.speed*(0.25+0.45*Math.random());
+      addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v - 0.9, 1, 0.0042+Math.random()*0.0036, 0.085, Math.random()<0.85?2:c1, T.a*(0.55+Math.random()*0.35)); }
+  } else if (kind < 0.88) { // ring with a small core
+    var rn = Math.round(n*0.62), tilt = Math.random()*3.14, sq = 0.45 + Math.random()*0.5;
+    for (i=0;i<rn;i++){ ang = 6.283*i/rn; var rx = Math.cos(ang)*T.speed*0.95, ry = Math.sin(ang)*T.speed*0.95*sq;
+      addSpark(cx, cy, rx*Math.cos(tilt)-ry*Math.sin(tilt), rx*Math.sin(tilt)+ry*Math.cos(tilt), 1, 0.0095+Math.random()*0.003, 0.04, c1, T.a); }
+    for (i=0;i<n-rn;i++){ ang = Math.random()*6.283; v = T.speed*0.45*Math.random(); addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v, 1, 0.012+Math.random()*0.006, 0.04, c2, T.a*0.85); }
+  } else { // double peony: tight inner shell + wide outer shell
+    for (i=0;i<n;i++){ ang = Math.random()*6.283; z = Math.random()*2-1; r = Math.sqrt(1-z*z); var outer = i % 3 === 0; v = T.speed*(outer?1:0.55)*(0.85+0.2*Math.random());
+      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v, 1, (outer?0.0085:0.011)+Math.random()*0.004, 0.045, outer?c1:c2, T.a*(0.65+Math.random()*0.35)); }
   }
-  addSpark(cx, cy, 0, 0, 1, 0.12, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.8, 0.1, 0, 7, 1);
+  addSpark(cx, cy, 0, 0, 1, 0.1, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.8, 0.08, 0, 7, 1);
 }
 function updateHoles(){
   var now = performance.now(); if (now - lastHole < 250) return; lastHole = now; holes = [];
   document.querySelectorAll('li[data-tier] .i').forEach(function(el){ var r = el.getBoundingClientRect(); holes.push([r.left-6, r.top-4, r.width+12, r.height+8]); });
 }
-function frame(t){
-  if (!running) return;
-  var dt = Math.min(48, t - last || 16); last = t; ema = ema*0.92 + dt*0.08;
-  if (ema > 26 && quality > 0.45) { quality = Math.max(0.45, quality - 0.15); resize(); ema = 16; }
-  // spawn
-  updateHoles();
+function spawnDue(){
   document.querySelectorAll('li[data-tier]').forEach(function(li){
-    var tier = +li.getAttribute('data-tier'), T = TIERS[tier], r = li.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > H) return;
-    acc[tier] = (acc[tier] || 0) + T.fps * dt / 1000 * (0.7 + Math.random()*0.6);
-    if (acc[tier] >= 1) { acc[tier] -= 1; var ie = li.querySelector('.i').getBoundingClientRect(), side = Math.random()<0.5?-1:1;
-      var spread = tier===1 ? 190 : 130, x = ie.left + ie.width/2 + side*(ie.width/2 + 30 + Math.random()*spread), y = r.top + r.height/2 + (Math.random()-0.5)*r.height*2.2 - 20;
-      firework(Math.min(Math.max(x,10),W-10), Math.min(Math.max(y,20),H-20), tier); }
+    var tier = +li.getAttribute('data-tier'), T = TIERS[tier], gap = 1000 / T.fps;
+    if (next[tier] === undefined) next[tier] = simT + 150 + tier * 170;   // staggered start, then a steady beat
+    if (simT < next[tier]) return;
+    next[tier] += gap; if (next[tier] < simT) next[tier] = simT + gap;
+    var r = li.getBoundingClientRect(); if (r.bottom < 0 || r.top > H) return;
+    var ie = li.querySelector('.i').getBoundingClientRect(), side = (nshot++ % 2) ? 1 : -1;
+    var spread = tier === 1 ? 210 : 150, x = ie.left + ie.width/2 + side*(ie.width/2 + 40 + Math.random()*spread), y = r.top + r.height/2 + (Math.random()-0.5)*r.height*2 - 24;
+    firework(Math.min(Math.max(x,10),W-10), Math.min(Math.max(y,20),H-20), tier);
   });
-  // trails
-  sx.globalCompositeOperation = 'destination-out'; sx.fillStyle = 'rgba(0,0,0,0.16)'; sx.fillRect(0,0,W,H);
+}
+function stepSim(){
+  simT += STEP; spawnDue();
+  sx.globalCompositeOperation = 'destination-out'; sx.fillStyle = 'rgba(0,0,0,0.13)'; sx.fillRect(0,0,W,H);
   sx.globalCompositeOperation = 'lighter';
-  // physics + draw (batched by color)
-  var step = dt / 16.67, keep = 0, byC = [[],[],[],[],[],[],[],[]], i;
+  var keep = 0, byC = [[],[],[],[],[],[],[],[]], i;
   for (i=0;i<N;i++){
-    VX[i]*=Math.pow(0.985, step); VY[i]=VY[i]*Math.pow(0.985, step)+GR[i]*step; X[i]+=VX[i]*step; Y[i]+=VY[i]*step; LF[i]-=DC[i]*step;
+    VX[i]*=0.985; VY[i]=VY[i]*0.985+GR[i]; X[i]+=VX[i]; Y[i]+=VY[i]; LF[i]-=DC[i];
     if (LF[i] <= 0) continue;
     if (keep !== i) { X[keep]=X[i]; Y[keep]=Y[i]; VX[keep]=VX[i]; VY[keep]=VY[i]; LF[keep]=LF[i]; DC[keep]=DC[i]; GR[keep]=GR[i]; CI[keep]=CI[i]; AL[keep]=AL[i]; }
     byC[CI[keep]].push(keep); keep++;
   }
   N = keep;
   for (var c=0;c<8;c++){ var list = byC[c]; if (!list.length) continue; sx.fillStyle = PAL[c];
-    for (var k=0;k<list.length;k++){ var p = list[k], a = LF[p]*AL[p]; sx.globalAlpha = a > 1 ? 1 : a; var s = c===7 ? 2.4 : 1.35; sx.fillRect(X[p]-s/2, Y[p]-s/2, s, s); } }
+    for (var k=0;k<list.length;k++){ var p = list[k], a = LF[p]*AL[p]*(0.78 + 0.22*Math.sin(simT*0.03 + p)); sx.globalAlpha = a > 1 ? 1 : a; var s = c===7 ? 2.4 : 1.4; sx.fillRect(X[p]-s/2, Y[p]-s/2, s, s); } }
   sx.globalAlpha = 1;
-  // compose: sparks + quarter-size bloom, then punch holes where the initials are
+}
+function compose(){
   vx.globalCompositeOperation = 'source-over'; vx.clearRect(0,0,vis.width,vis.height);
   vx.drawImage(sim, 0, 0);
   smx.clearRect(0,0,small.width,small.height); smx.drawImage(sim, 0, 0, small.width, small.height);
   vx.globalCompositeOperation = 'lighter'; vx.globalAlpha = 0.85; vx.imageSmoothingEnabled = true; vx.drawImage(small, 0, 0, vis.width, vis.height); vx.globalAlpha = 1;
   vx.globalCompositeOperation = 'destination-out'; vx.fillStyle = '#000';
-  for (i=0;i<holes.length;i++) vx.fillRect(holes[i][0]*D, holes[i][1]*D, holes[i][2]*D, holes[i][3]*D);
+  for (var i=0;i<holes.length;i++) vx.fillRect(holes[i][0]*D, holes[i][1]*D, holes[i][2]*D, holes[i][3]*D);
   vx.globalCompositeOperation = 'source-over';
-  requestAnimationFrame(frame);
 }
-function startFx(){ if (reduce || running) return; running = true; last = 0; requestAnimationFrame(frame); }
-function stopFx(){ running = false; N = 0; acc = {}; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
+function frame(t){
+  rafId = requestAnimationFrame(frame);          // exactly one loop is ever alive
+  var dt = last ? Math.min(100, t - last) : STEP; last = t;
+  ema = ema*0.92 + dt*0.08;
+  if (ema > 26 && quality > 0.45) { quality = Math.max(0.45, quality - 0.15); resize(); ema = 16.7; }
+  updateHoles();
+  accT += dt; var steps = 0;
+  while (accT >= STEP && steps < 3) { stepSim(); accT -= STEP; steps++; }
+  if (accT > STEP*3) accT = 0;
+  compose();
+}
+function startFx(){ if (reduce || rafId) return; last = 0; accT = 0; rafId = requestAnimationFrame(frame); }
+function stopFx(){ if (rafId) cancelAnimationFrame(rafId); rafId = 0; N = 0; next = {}; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
 
 var lastJson = '';
 function syncPending(){

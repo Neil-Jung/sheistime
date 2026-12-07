@@ -22,4 +22,20 @@ async function pipeline(cmds) {
   return out.map((o) => { if (o.error) throw new Error(o.error); return o.result; });
 }
 
-module.exports = { configured, pipeline, SLUGS };
+// Entry members are "NAME|random"; older entries were device ids whose names live in the 'initials' hash.
+async function namesOf(members) {
+  const need = members.filter((m) => m.indexOf('|') < 0);
+  let map = {};
+  if (need.length) {
+    const vals = (await pipeline([['HMGET', 'initials'].concat(need)]))[0] || [];
+    need.forEach((m, i) => { map[m] = vals[i] || '???'; });
+  }
+  return members.map((m) => (m.indexOf('|') >= 0 ? m.slice(0, m.indexOf('|')) : map[m]));
+}
+
+// Games whose saved best isn't a plain integer: raw value sent by the game = display value * div; low = lower is better.
+const SCALE = { dodge: { div: 10 }, order: { div: 100, low: true }, reaction: { div: 1, low: true } };
+function toStore(slug, raw) { const c = SCALE[slug]; return c && c.low ? -raw : raw; }
+function toShow(slug, v) { const c = SCALE[slug] || { div: 1 }; return Math.abs(v) / (c.div || 1); }
+
+module.exports = {  toStore, toShow, SCALE, configured, pipeline, SLUGS, namesOf };

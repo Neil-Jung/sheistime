@@ -71,43 +71,93 @@ function id(){ var v = get('arcade.lb.id'); if (!v) { v=''; for (var i=0;i<20;i+
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 function unit(slug){ for (var i=0;i<GAMES.length;i++) if (GAMES[i][0]===slug) return GAMES[i][2]; return ''; }
 
-/* fireworks for ranks 1-5: fewer, smaller and rarer the lower the rank */
-var cv = document.getElementById('fx'), cx = cv.getContext('2d'), parts = [], raf = 0, timers = [];
+/* ---------- fireworks engine for ranks 1-5 ----------
+   One fixed canvas, thousands of hair-thin sparks kept in typed arrays (no shapes, only points).
+   Trails: the sim layer is faded a little every frame (destination-out). Glow: a 1/4-size copy is laid on top.
+   Colors add up (lighter). The initials get a hole so they stay crisp. Quality drops by itself on slow devices. */
+var vis = document.getElementById('fx'), vx = vis.getContext('2d');
+var sim = document.createElement('canvas'), sx = sim.getContext('2d');
+var small = document.createElement('canvas'), smx = small.getContext('2d');
 var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-var COLORS = ['#ff5f6d','#ffc371','#fff36b','#6bff9e','#5ec8ff','#c06bff','#ff8fb8'];
-function size(){ var d = Math.min(window.devicePixelRatio || 1, 2); cv.width = innerWidth * d; cv.height = innerHeight * d; cx.setTransform(d,0,0,d,0,0); }
-size(); addEventListener('resize', size);
-function burst(x, y, tier){
-  var n = [64, 44, 32, 22, 14][tier-1], sp = [7, 6, 5, 4.2, 3.4][tier-1], hue = COLORS[Math.floor(Math.random()*COLORS.length)];
-  for (var i=0;i<n;i++){ var a = Math.PI*2*i/n + Math.random()*.2, v = sp*(0.55+Math.random()*.6);
-    parts.push({x:x,y:y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:1,dec:0.012+Math.random()*.012,c:Math.random()<.35?COLORS[Math.floor(Math.random()*COLORS.length)]:hue,r:[2.6,2.3,2,1.8,1.6][tier-1]}); }
-  if (!raf) raf = requestAnimationFrame(tick);
+var PAL = ['#ff4d5e','#ffb347','#fff06a','#6bff9e','#4fd6ff','#b46bff','#ff7fc0','#ffffff'];
+var TIERS = { // fireworks per second, sparks per shot, spark brightness, max spread (px)
+  1: { fps: 2.4, size: 190, a: 1.00, speed: 8.2 },
+  2: { fps: 1.5, size: 140, a: 0.90, speed: 7.0 },
+  3: { fps: 0.95, size: 100, a: 0.80, speed: 6.0 },
+  4: { fps: 0.6,  size: 70,  a: 0.70, speed: 5.0 },
+  5: { fps: 0.35, size: 48,  a: 0.60, speed: 4.2 }
+};
+var CAP = 9000, quality = 1, W = 0, H = 0, D = 1;
+var X = new Float32Array(CAP), Y = new Float32Array(CAP), VX = new Float32Array(CAP), VY = new Float32Array(CAP),
+    LF = new Float32Array(CAP), DC = new Float32Array(CAP), GR = new Float32Array(CAP), CI = new Uint8Array(CAP), AL = new Float32Array(CAP);
+var N = 0, running = false, last = 0, ema = 16, acc = {}, holes = [], lastHole = 0;
+function resize(){
+  D = Math.min(window.devicePixelRatio || 1, 2) * quality; W = innerWidth; H = innerHeight;
+  vis.width = sim.width = Math.round(W * D); vis.height = sim.height = Math.round(H * D);
+  small.width = Math.max(1, Math.round(W * D / 4)); small.height = Math.max(1, Math.round(H * D / 4));
+  sx.setTransform(D,0,0,D,0,0); vx.setTransform(1,0,0,1,0,0);
 }
-function tick(){
-  cx.clearRect(0,0,innerWidth,innerHeight);
-  for (var i=parts.length-1;i>=0;i--){ var p = parts[i]; p.x+=p.vx; p.y+=p.vy; p.vy+=0.07; p.vx*=0.985; p.vy*=0.985; p.life-=p.dec;
-    if (p.life<=0){ parts.splice(i,1); continue; }
-    cx.globalAlpha = Math.max(0,p.life); cx.fillStyle = p.c; cx.beginPath(); cx.arc(p.x,p.y,p.r,0,6.283); cx.fill(); }
-  cx.globalAlpha = 1;
-  raf = parts.length ? requestAnimationFrame(tick) : 0;
+resize(); addEventListener('resize', resize);
+function addSpark(x, y, vxx, vyy, life, dec, g, ci, a){
+  if (N >= CAP * quality) return; var i = N++;
+  X[i]=x; Y[i]=y; VX[i]=vxx; VY[i]=vyy; LF[i]=life; DC[i]=dec; GR[i]=g; CI[i]=ci; AL[i]=a;
 }
-function stopFx(){ timers.forEach(clearTimeout); timers = []; }
-function startFx(){
-  stopFx(); if (reduce) return;
+function firework(cx, cy, tier){
+  var T = TIERS[tier], n = Math.round(T.size * Math.min(1, 0.55 + quality*0.45)), c1 = Math.floor(Math.random()*7), c2 = (c1 + 1 + Math.floor(Math.random()*5)) % 7;
+  if (Math.random() < 0.7) { // round (sphere) burst
+    for (var i=0;i<n;i++){ var ang = Math.random()*6.283, z = Math.random()*2-1, r = Math.sqrt(1-z*z), v = T.speed*(0.35+0.65*Math.sqrt(Math.random()));
+      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v - 0.2, 1, 0.011+Math.random()*0.012, 0.05, Math.random()<0.8?c1:c2, T.a*(0.6+Math.random()*0.4)); }
+  } else { // willow: slower, heavier, long drooping tails
+    for (var j=0;j<n;j++){ var a2 = Math.random()*6.283, v2 = T.speed*(0.25+0.45*Math.random());
+      addSpark(cx, cy, Math.cos(a2)*v2, Math.sin(a2)*v2 - 0.8, 1, 0.0048+Math.random()*0.005, 0.085, Math.random()<0.85?2:c1, T.a*(0.55+Math.random()*0.35)); }
+  }
+  addSpark(cx, cy, 0, 0, 1, 0.12, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.8, 0.1, 0, 7, 1);
+}
+function updateHoles(){
+  var now = performance.now(); if (now - lastHole < 250) return; lastHole = now; holes = [];
+  document.querySelectorAll('li[data-tier] .i').forEach(function(el){ var r = el.getBoundingClientRect(); holes.push([r.left-6, r.top-4, r.width+12, r.height+8]); });
+}
+function frame(t){
+  if (!running) return;
+  var dt = Math.min(48, t - last || 16); last = t; ema = ema*0.92 + dt*0.08;
+  if (ema > 26 && quality > 0.45) { quality = Math.max(0.45, quality - 0.15); resize(); ema = 16; }
+  // spawn
+  updateHoles();
   document.querySelectorAll('li[data-tier]').forEach(function(li){
-    var tier = +li.getAttribute('data-tier'), gap = [900, 1700, 2600, 3800, 5200][tier-1];
-    function fire(){
-      if (!document.body.contains(li)) return;
-      var r = li.getBoundingClientRect(), i = li.querySelector('.i').getBoundingClientRect();
-      if (r.bottom > 0 && r.top < innerHeight) {
-        var x = i.left + i.width/2 + (Math.random()-.5)*(tier===1?260:160), y = r.top + r.height/2 + (Math.random()-.5)*30 - (tier===1?30:10);
-        burst(Math.min(Math.max(x,20),innerWidth-20), Math.min(Math.max(y,30), innerHeight-20), tier);
-      }
-      timers.push(setTimeout(fire, gap*(0.8+Math.random()*.5)));
-    }
-    timers.push(setTimeout(fire, 200 + tier*220));
+    var tier = +li.getAttribute('data-tier'), T = TIERS[tier], r = li.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > H) return;
+    acc[tier] = (acc[tier] || 0) + T.fps * dt / 1000 * (0.7 + Math.random()*0.6);
+    if (acc[tier] >= 1) { acc[tier] -= 1; var ie = li.querySelector('.i').getBoundingClientRect(), side = Math.random()<0.5?-1:1;
+      var spread = tier===1 ? 190 : 130, x = ie.left + ie.width/2 + side*(ie.width/2 + 30 + Math.random()*spread), y = r.top + r.height/2 + (Math.random()-0.5)*r.height*2.2 - 20;
+      firework(Math.min(Math.max(x,10),W-10), Math.min(Math.max(y,20),H-20), tier); }
   });
+  // trails
+  sx.globalCompositeOperation = 'destination-out'; sx.fillStyle = 'rgba(0,0,0,0.16)'; sx.fillRect(0,0,W,H);
+  sx.globalCompositeOperation = 'lighter';
+  // physics + draw (batched by color)
+  var step = dt / 16.67, keep = 0, byC = [[],[],[],[],[],[],[],[]], i;
+  for (i=0;i<N;i++){
+    VX[i]*=Math.pow(0.985, step); VY[i]=VY[i]*Math.pow(0.985, step)+GR[i]*step; X[i]+=VX[i]*step; Y[i]+=VY[i]*step; LF[i]-=DC[i]*step;
+    if (LF[i] <= 0) continue;
+    if (keep !== i) { X[keep]=X[i]; Y[keep]=Y[i]; VX[keep]=VX[i]; VY[keep]=VY[i]; LF[keep]=LF[i]; DC[keep]=DC[i]; GR[keep]=GR[i]; CI[keep]=CI[i]; AL[keep]=AL[i]; }
+    byC[CI[keep]].push(keep); keep++;
+  }
+  N = keep;
+  for (var c=0;c<8;c++){ var list = byC[c]; if (!list.length) continue; sx.fillStyle = PAL[c];
+    for (var k=0;k<list.length;k++){ var p = list[k], a = LF[p]*AL[p]; sx.globalAlpha = a > 1 ? 1 : a; var s = c===7 ? 2.4 : 1.35; sx.fillRect(X[p]-s/2, Y[p]-s/2, s, s); } }
+  sx.globalAlpha = 1;
+  // compose: sparks + quarter-size bloom, then punch holes where the initials are
+  vx.globalCompositeOperation = 'source-over'; vx.clearRect(0,0,vis.width,vis.height);
+  vx.drawImage(sim, 0, 0);
+  smx.clearRect(0,0,small.width,small.height); smx.drawImage(sim, 0, 0, small.width, small.height);
+  vx.globalCompositeOperation = 'lighter'; vx.globalAlpha = 0.85; vx.imageSmoothingEnabled = true; vx.drawImage(small, 0, 0, vis.width, vis.height); vx.globalAlpha = 1;
+  vx.globalCompositeOperation = 'destination-out'; vx.fillStyle = '#000';
+  for (i=0;i<holes.length;i++) vx.fillRect(holes[i][0]*D, holes[i][1]*D, holes[i][2]*D, holes[i][3]*D);
+  vx.globalCompositeOperation = 'source-over';
+  requestAnimationFrame(frame);
 }
+function startFx(){ if (reduce || running) return; running = true; last = 0; requestAnimationFrame(frame); }
+function stopFx(){ running = false; N = 0; acc = {}; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
 
 function load(){
   var slug = sel.value; location.hash = slug; stopFx(); out.className='msg'; out.textContent='불러오는 중…';

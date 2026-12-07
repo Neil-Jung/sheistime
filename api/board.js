@@ -1,7 +1,7 @@
 const { configured, pipeline, SLUGS } = require('./_redis');
 
 module.exports = async (req, res) => {
-  res.setHeader('Cache-Control', 's-maxage=10, stale-while-revalidate=30');
+  res.setHeader('Cache-Control', 'no-store');
   if (!configured()) { res.status(503).json({ error: 'not-configured' }); return; }
   const q = req.query || {};
   const slug = String(q.slug || '');

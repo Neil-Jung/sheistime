@@ -159,15 +159,30 @@ function frame(t){
 function startFx(){ if (reduce || running) return; running = true; last = 0; requestAnimationFrame(frame); }
 function stopFx(){ running = false; N = 0; acc = {}; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
 
-function load(){
-  var slug = sel.value; location.hash = slug; stopFx(); out.className='msg'; out.textContent='불러오는 중…';
-  fetch('/api/board?slug='+encodeURIComponent(slug)+'&id='+encodeURIComponent(id())).then(function(r){
-    if (r.status === 503 || r.status === 404) { out.textContent = '랭킹을 준비하고 있어요. 조금만 기다려 주세요!'; return null; }
-    if (!r.ok) { out.textContent = '불러오지 못했어요. 잠시 뒤 다시 해 보세요.'; return null; }
+var lastJson = '';
+function syncPending(){
+  // upload any best scores saved on this device that the server has not seen yet
+  if (!myIni()) return Promise.resolve();
+  var jobs = [];
+  GAMES.forEach(function(g){
+    var best = parseInt(get('arcade.' + g[0] + '.best'), 10), sent = parseInt(get('arcade.lb.sent.' + g[0]), 10) || 0;
+    if (!(best > 0) || best <= sent) return;
+    jobs.push(fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), slug: g[0], score: best, initials: myIni() }) })
+      .then(function(r){ if (r.ok) set('arcade.lb.sent.' + g[0], String(best)); }).catch(function(){}));
+  });
+  return Promise.all(jobs);
+}
+function load(silent){
+  var slug = sel.value; location.hash = slug;
+  if (!silent) { stopFx(); lastJson = ''; out.className='msg'; out.textContent='불러오는 중…'; }
+  fetch('/api/board?slug='+encodeURIComponent(slug)+'&id='+encodeURIComponent(id())+'&t='+Date.now(), { cache: 'no-store' }).then(function(r){
+    if (r.status === 503 || r.status === 404) { if (!silent) out.textContent = '랭킹을 준비하고 있어요. 조금만 기다려 주세요!'; return null; }
+    if (!r.ok) { if (!silent) out.textContent = '불러오지 못했어요. 잠시 뒤 다시 해 보세요.'; return null; }
     return r.json();
   }).then(function(d){
-    if (!d) return;
-    if (!d.top.length) { out.textContent = '아직 기록이 없어요. 첫 번째 기록을 남겨 봐요!'; return; }
+    if (!d || slug !== sel.value) return;
+    var j = JSON.stringify(d); if (silent && j === lastJson) return; lastJson = j;
+    if (!d.top.length) { stopFx(); out.className='msg'; out.textContent = '아직 기록이 없어요. 첫 번째 기록을 남겨 봐요!'; return; }
     var u = unit(slug), h = '<ol>';
     d.top.forEach(function(t){
       var tier = t.rank <= 5 ? t.rank : 0;
@@ -176,19 +191,22 @@ function load(){
     h += '</ol>';
     if (d.me && d.me.rank > 20) h += '<p class="msg">내 순위 '+d.me.rank+'위 · '+d.me.score.toLocaleString('ko-KR')+esc(u)+'</p>';
     out.className=''; out.innerHTML = h; startFx();
-  }).catch(function(){ out.textContent = '불러오지 못했어요.'; });
+  }).catch(function(){ if (!silent) out.textContent = '불러오지 못했어요.'; });
 }
-sel.addEventListener('change', load);
+function refresh(silent){ syncPending().then(function(){ load(silent); }); }
+sel.addEventListener('change', function(){ load(false); });
 openBtn.addEventListener('click', function(){ openBtn.style.display='none'; edit.style.display='flex'; ini.value = myIni(); ini.focus(); });
 document.getElementById('save').addEventListener('click', function(){
   var v = ini.value.trim().toUpperCase();
   if (!/^[A-Z0-9가-힣ㄱ-ㅎ]{1,3}$/.test(v)) { saved.textContent = '1~3글자(영문·숫자·한글)로 써 주세요'; return; }
   set('arcade.lb.initials', v); showBtn(); edit.style.display='none'; openBtn.style.display='';
-  fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), initials: v }) }).then(function(r){ saved.textContent = r.ok ? '저장했어요!' : '저장했어요 (서버 준비 중)'; load(); }).catch(function(){ saved.textContent = '저장했어요'; });
+  fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), initials: v }) }).then(function(r){ saved.textContent = r.ok ? '저장했어요!' : '저장했어요 (서버 준비 중)'; refresh(false); }).catch(function(){ saved.textContent = '저장했어요'; });
 });
 ini.addEventListener('keydown', function(e){ if (e.key === 'Enter') document.getElementById('save').click(); });
-document.addEventListener('visibilitychange', function(){ if (document.hidden) stopFx(); else if (document.querySelector('li[data-tier]')) startFx(); });
-load();
+document.addEventListener('visibilitychange', function(){ if (document.hidden) stopFx(); else { refresh(true); if (document.querySelector('li[data-tier]')) startFx(); } });
+addEventListener('pageshow', function(e){ if (e.persisted) refresh(false); });
+setInterval(function(){ if (!document.hidden) refresh(true); }, 15000);
+refresh(false);
 </script>
 </body>
 </html>

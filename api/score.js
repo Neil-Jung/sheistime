@@ -1,12 +1,12 @@
 const { configured, pipeline, SLUGS } = require('./_redis');
 
-const BAD = ['SEX', 'ASS', 'FUK', 'FUC', 'XXX', 'ㅅㅂ', 'ㅂㅅ', 'ㅈㄹ', '시발', '병신'];
+const BAD = ['SEX', 'FUK', 'FUCK', 'XXX', 'SHIT', 'ㅅㅂ', 'ㅂㅅ', 'ㅈㄹ', '시발', '씨발', '병신', '지랄', '좆', '개새'];
 const MAX_SCORE = 10000000;
 
 function cleanInitials(v) {
   const s = String(v || '').trim().toUpperCase();
-  if (!/^[A-Z0-9가-힣ㄱ-ㅎ]{1,3}$/.test(s)) return null;
-  if (BAD.includes(s)) return null;
+  if (!/^[A-Z0-9가-힣ㄱ-ㅎㅏ-ㅣ]{1,6}$/.test(s)) return null;
+  if (BAD.some((w) => s.includes(w))) return null;
   return s;
 }
 

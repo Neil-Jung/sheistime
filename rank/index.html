@@ -40,7 +40,7 @@ li.p .i { font-size:19px; color:var(--chalk); font-weight:800; letter-spacing:1p
 .foot { margin-top:30px; }
 .btn { background:transparent; border:2px solid var(--y); color:var(--y); border-radius:6px; padding:10px 22px; font:inherit; font-size:16px; font-weight:800; cursor:pointer; }
 .edit { display:none; align-items:center; justify-content:center; gap:10px; }
-.edit input { width:90px; height:44px; text-align:center; text-transform:uppercase; font-weight:800; font-size:22px; background:transparent; border:0; border-bottom:2px solid var(--y); color:var(--chalk); font-family:inherit; }
+.edit input { width:150px; height:44px; text-align:center; text-transform:uppercase; font-weight:800; font-size:22px; background:transparent; border:0; border-bottom:2px solid var(--y); color:var(--chalk); font-family:inherit; }
 #saved { display:block; margin-top:10px; color:var(--dim); font-size:14px; min-height:20px; }
 @media (prefers-reduced-motion: reduce) { li.t1 .i, li.t2 .i, .pick::after { animation:none; } }
 </style>
@@ -50,13 +50,13 @@ li.p .i { font-size:19px; color:var(--chalk); font-weight:800; letter-spacing:1p
 <main>
 <a class="back" href="/">← 게임 목록</a>
 <h1>🏆 랭킹</h1>
-<p class="sub">게임별 최고 기록 TOP 20</p>
+<p class="sub">게임별 최고 기록 TOP 20 · 게임이 끝나면 기록을 남길지 물어봐요</p>
 <p class="hint">게임 이름을 눌러서 다른 게임 순위 보기</p>
 <div class="pick"><select id="g" aria-label="게임 고르기"></select></div>
 <div id="out" class="msg">불러오는 중…</div>
 <div class="foot">
   <button id="open" class="btn" type="button">이니셜 바꾸기</button>
-  <div id="edit" class="edit"><input id="ini" maxlength="3" placeholder="ABC" autocomplete="off"><button id="save" class="btn" type="button">저장</button></div>
+  <div id="edit" class="edit"><input id="ini" maxlength="6" placeholder="이니셜·별명" autocomplete="off"><button id="save" class="btn" type="button">저장</button></div>
   <span id="saved"></span>
 </div>
 </main>
@@ -70,7 +70,7 @@ GAMES.forEach(function(g){ var o = document.createElement('option'); o.value = g
 var q = (location.hash || '').replace('#','');
 if (q && GAMES.some(function(g){ return g[0] === q; })) sel.value = q;
 function myIni(){ return get('arcade.lb.initials') || ''; }
-function showBtn(){ openBtn.textContent = myIni() ? '이니셜 바꾸기 (' + myIni() + ')' : '이니셜 남기기'; }
+function showBtn(){ openBtn.textContent = myIni() ? '이니셜·별명 바꾸기 (' + myIni() + ')' : '이니셜·별명 정하기'; }
 showBtn();
 function id(){ var v = get('arcade.lb.id'); if (!v) { v=''; for (var i=0;i<20;i++) v += 'abcdefghijklmnopqrstuvwxyz0123456789'.charAt(Math.floor(Math.random()*36)); set('arcade.lb.id', v); } return v; }
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
@@ -87,15 +87,16 @@ var small = document.createElement('canvas'), smx = small.getContext('2d');
 var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 var PAL = ['#ff4d5e','#ffb347','#fff06a','#6bff9e','#4fd6ff','#b46bff','#ff7fc0','#ffffff'];
 var TIERS = { // shots per second (steady), sparks per shot, brightness, burst speed
-  1: { fps: 1.7,  size: 230, a: 1.00, speed: 8.4 },
-  2: { fps: 1.05, size: 170, a: 0.92, speed: 7.2 },
-  3: { fps: 0.72, size: 120, a: 0.82, speed: 6.2 },
-  4: { fps: 0.50, size: 84,  a: 0.72, speed: 5.2 },
-  5: { fps: 0.34, size: 58,  a: 0.62, speed: 4.4 }
+  1: { fps: 2.3,  size: 380, a: 1.00, speed: 9.4 },
+  2: { fps: 1.45, size: 270, a: 0.95, speed: 8.0 },
+  3: { fps: 1.0,  size: 190, a: 0.86, speed: 6.8 },
+  4: { fps: 0.68, size: 130, a: 0.76, speed: 5.7 },
+  5: { fps: 0.45, size: 90,  a: 0.66, speed: 4.8 }
 };
-var CAP = 9000, quality = 1, W = 0, H = 0, D = 1, STEP = 1000 / 60;
+var CAP = 12000, quality = 1, W = 0, H = 0, D = 1, STEP = 1000 / 60;
 var X = new Float32Array(CAP), Y = new Float32Array(CAP), VX = new Float32Array(CAP), VY = new Float32Array(CAP),
-    LF = new Float32Array(CAP), DC = new Float32Array(CAP), GR = new Float32Array(CAP), CI = new Uint8Array(CAP), AL = new Float32Array(CAP);
+    LF = new Float32Array(CAP), DC = new Float32Array(CAP), GR = new Float32Array(CAP), CI = new Uint8Array(CAP), AL = new Float32Array(CAP), FL = new Uint8Array(CAP);
+var rockets = [];
 var N = 0, rafId = 0, last = 0, accT = 0, simT = 0, ema = 16.7, next = {}, nshot = 0, holes = [], lastHole = 0;
 function resize(){
   D = Math.min(window.devicePixelRatio || 1, 2) * quality; W = innerWidth; H = innerHeight;
@@ -104,29 +105,33 @@ function resize(){
   sx.setTransform(D,0,0,D,0,0); vx.setTransform(1,0,0,1,0,0);
 }
 resize(); addEventListener('resize', resize);
-function addSpark(x, y, vxx, vyy, life, dec, g, ci, a){
+function addSpark(x, y, vxx, vyy, life, dec, g, ci, a, fl){
   if (N >= CAP * quality) return; var i = N++;
-  X[i]=x; Y[i]=y; VX[i]=vxx; VY[i]=vyy; LF[i]=life; DC[i]=dec; GR[i]=g; CI[i]=ci; AL[i]=a;
+  X[i]=x; Y[i]=y; VX[i]=vxx; VY[i]=vyy; LF[i]=life; DC[i]=dec; GR[i]=g; CI[i]=ci; AL[i]=a; FL[i]=fl||0;
 }
 function firework(cx, cy, tier){
   var T = TIERS[tier], n = Math.round(T.size * Math.min(1, 0.55 + quality * 0.45));
-  var c1 = Math.floor(Math.random()*7), c2 = (c1 + 2 + Math.floor(Math.random()*4)) % 7, kind = Math.random(), i, ang, v, z, r;
-  if (kind < 0.45) { // round burst, two-tone
-    for (i=0;i<n;i++){ ang = Math.random()*6.283; z = Math.random()*2-1; r = Math.sqrt(1-z*z); v = T.speed*(0.4+0.6*Math.sqrt(Math.random()));
-      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v - 0.2, 1, 0.0085+Math.random()*0.0075, 0.045, Math.random()<0.7?c1:c2, T.a*(0.6+Math.random()*0.4)); }
-  } else if (kind < 0.7) { // willow: heavy, long drooping tails
+  var c1 = Math.floor(Math.random()*7), c2 = (c1 + 2 + Math.floor(Math.random()*4)) % 7, c3 = (c1 + 4) % 7, kind = Math.random(), i, ang, v, z, r;
+  if (kind < 0.3) { // round burst, three-tone, a few glittering strobes
+    for (i=0;i<n;i++){ ang = Math.random()*6.283; z = Math.random()*2-1; r = Math.sqrt(1-z*z); v = T.speed*(0.4+0.6*Math.sqrt(Math.random())); var q = Math.random();
+      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v - 0.2, 1, 0.0085+Math.random()*0.0075, 0.045, q<0.55?c1:(q<0.85?c2:c3), T.a*(0.6+Math.random()*0.4), Math.random()<0.12?2:0); }
+  } else if (kind < 0.5) { // willow: heavy, long drooping golden tails
     for (i=0;i<n;i++){ ang = Math.random()*6.283; v = T.speed*(0.25+0.45*Math.random());
-      addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v - 0.9, 1, 0.0042+Math.random()*0.0036, 0.085, Math.random()<0.85?2:c1, T.a*(0.55+Math.random()*0.35)); }
-  } else if (kind < 0.88) { // ring with a small core
+      addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v - 0.9, 1, 0.0042+Math.random()*0.0036, 0.085, Math.random()<0.85?2:c1, T.a*(0.55+Math.random()*0.35), Math.random()<0.1?2:0); }
+  } else if (kind < 0.66) { // ring with a small core
     var rn = Math.round(n*0.62), tilt = Math.random()*3.14, sq = 0.45 + Math.random()*0.5;
     for (i=0;i<rn;i++){ ang = 6.283*i/rn; var rx = Math.cos(ang)*T.speed*0.95, ry = Math.sin(ang)*T.speed*0.95*sq;
       addSpark(cx, cy, rx*Math.cos(tilt)-ry*Math.sin(tilt), rx*Math.sin(tilt)+ry*Math.cos(tilt), 1, 0.0095+Math.random()*0.003, 0.04, c1, T.a); }
     for (i=0;i<n-rn;i++){ ang = Math.random()*6.283; v = T.speed*0.45*Math.random(); addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v, 1, 0.012+Math.random()*0.006, 0.04, c2, T.a*0.85); }
+  } else if (kind < 0.82) { // crossette: bright streaks that split into four sparks mid-air
+    var cn = Math.round(n*0.16);
+    for (i=0;i<cn;i++){ ang = 6.283*i/cn + Math.random()*0.2; v = T.speed*(0.7+0.3*Math.random()); addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v, 1, 0.0105, 0.03, i%2?c1:c2, T.a, 1); }
+    for (i=0;i<n-cn;i++){ ang = Math.random()*6.283; v = T.speed*0.35*Math.random(); addSpark(cx, cy, Math.cos(ang)*v, Math.sin(ang)*v, 1, 0.014+Math.random()*0.008, 0.04, 7, T.a*0.7); }
   } else { // double peony: tight inner shell + wide outer shell
     for (i=0;i<n;i++){ ang = Math.random()*6.283; z = Math.random()*2-1; r = Math.sqrt(1-z*z); var outer = i % 3 === 0; v = T.speed*(outer?1:0.55)*(0.85+0.2*Math.random());
-      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v, 1, (outer?0.0085:0.011)+Math.random()*0.004, 0.045, outer?c1:c2, T.a*(0.65+Math.random()*0.35)); }
+      addSpark(cx, cy, Math.cos(ang)*r*v, Math.sin(ang)*r*v, 1, (outer?0.0085:0.011)+Math.random()*0.004, 0.045, outer?c1:c2, T.a*(0.65+Math.random()*0.35), Math.random()<0.1?2:0); }
   }
-  addSpark(cx, cy, 0, 0, 1, 0.1, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.8, 0.08, 0, 7, 1);
+  addSpark(cx, cy, 0, 0, 1, 0.1, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.9, 0.08, 0, 7, 1); addSpark(cx, cy, 0, 0, 0.7, 0.06, 0, 7, 0.8);
 }
 function updateHoles(){
   var now = performance.now(); if (now - lastHole < 250) return; lastHole = now; holes = [];
@@ -141,30 +146,42 @@ function spawnDue(){
     var r = li.getBoundingClientRect(); if (r.bottom < 0 || r.top > H) return;
     var ie = li.querySelector('.i').getBoundingClientRect(), side = (nshot++ % 2) ? 1 : -1;
     var spread = tier === 1 ? 210 : 150, x = ie.left + ie.width/2 + side*(ie.width/2 + 40 + Math.random()*spread), y = r.top + r.height/2 + (Math.random()-0.5)*r.height*2 - 24;
-    firework(Math.min(Math.max(x,10),W-10), Math.min(Math.max(y,20),H-20), tier);
+    var tx = Math.min(Math.max(x,10),W-10), ty = Math.min(Math.max(y,20),H-20), x0 = tx + (Math.random()-0.5)*80, steps = 34 + Math.round(Math.random()*8);
+    rockets.push({ x: x0, y: H + 8, dx: (tx - x0) / steps, dy: (ty - H - 8) / steps, left: steps, tier: tier, tx: tx, ty: ty });
   });
 }
+function stepRockets(){
+  for (var k = rockets.length - 1; k >= 0; k--){ var q = rockets[k]; q.x += q.dx; q.y += q.dy; q.left--;
+    addSpark(q.x + (Math.random()-0.5)*2, q.y, (Math.random()-0.5)*0.5, 0.6 + Math.random()*0.8, 0.9, 0.05 + Math.random()*0.03, 0.02, 1, 0.9);
+    addSpark(q.x, q.y, 0, 0, 0.5, 0.2, 0, 7, 1);
+    if (q.left <= 0) { firework(q.tx, q.ty, q.tier); rockets.splice(k, 1); } }
+}
 function stepSim(){
-  simT += STEP; spawnDue();
-  sx.globalCompositeOperation = 'destination-out'; sx.fillStyle = 'rgba(0,0,0,0.13)'; sx.fillRect(0,0,W,H);
+  simT += STEP; spawnDue(); stepRockets();
+  sx.globalCompositeOperation = 'destination-out'; sx.fillStyle = 'rgba(0,0,0,0.115)'; sx.fillRect(0,0,W,H);
   sx.globalCompositeOperation = 'lighter';
   var keep = 0, byC = [[],[],[],[],[],[],[],[]], i;
   for (i=0;i<N;i++){
     VX[i]*=0.985; VY[i]=VY[i]*0.985+GR[i]; X[i]+=VX[i]; Y[i]+=VY[i]; LF[i]-=DC[i];
+    if (FL[i] === 1 && LF[i] < 0.55) { // crossette: split into four
+      var base = Math.random()*1.57, c = CI[i];
+      for (var d=0; d<4; d++){ var aa = base + d*1.5708, sp = 2.6 + Math.random()*1.2; addSpark(X[i], Y[i], VX[i]*0.3 + Math.cos(aa)*sp, VY[i]*0.3 + Math.sin(aa)*sp, 0.8, 0.02, 0.05, c, AL[i]); }
+      continue;
+    }
     if (LF[i] <= 0) continue;
-    if (keep !== i) { X[keep]=X[i]; Y[keep]=Y[i]; VX[keep]=VX[i]; VY[keep]=VY[i]; LF[keep]=LF[i]; DC[keep]=DC[i]; GR[keep]=GR[i]; CI[keep]=CI[i]; AL[keep]=AL[i]; }
+    if (keep !== i) { X[keep]=X[i]; Y[keep]=Y[i]; VX[keep]=VX[i]; VY[keep]=VY[i]; LF[keep]=LF[i]; DC[keep]=DC[i]; GR[keep]=GR[i]; CI[keep]=CI[i]; AL[keep]=AL[i]; FL[keep]=FL[i]; }
     byC[CI[keep]].push(keep); keep++;
   }
   N = keep;
   for (var c=0;c<8;c++){ var list = byC[c]; if (!list.length) continue; sx.fillStyle = PAL[c];
-    for (var k=0;k<list.length;k++){ var p = list[k], a = LF[p]*AL[p]*(0.78 + 0.22*Math.sin(simT*0.03 + p)); sx.globalAlpha = a > 1 ? 1 : a; var s = c===7 ? 2.4 : 1.4; sx.fillRect(X[p]-s/2, Y[p]-s/2, s, s); } }
+    for (var k=0;k<list.length;k++){ var p = list[k], a = LF[p]*AL[p]*(0.78 + 0.22*Math.sin(simT*0.03 + p)); if (FL[p] === 2) a *= Math.random() < 0.45 ? 0.08 : 1.5; sx.globalAlpha = a > 1 ? 1 : a; var s = c===7 ? 2.4 : 1.4; sx.fillRect(X[p]-s/2, Y[p]-s/2, s, s); } }
   sx.globalAlpha = 1;
 }
 function compose(){
   vx.globalCompositeOperation = 'source-over'; vx.clearRect(0,0,vis.width,vis.height);
   vx.drawImage(sim, 0, 0);
   smx.clearRect(0,0,small.width,small.height); smx.drawImage(sim, 0, 0, small.width, small.height);
-  vx.globalCompositeOperation = 'lighter'; vx.globalAlpha = 0.85; vx.imageSmoothingEnabled = true; vx.drawImage(small, 0, 0, vis.width, vis.height); vx.globalAlpha = 1;
+  vx.globalCompositeOperation = 'lighter'; vx.imageSmoothingEnabled = true; vx.globalAlpha = 1; vx.drawImage(small, 0, 0, vis.width, vis.height); vx.globalAlpha = 0.5; vx.drawImage(small, -2, -2, vis.width + 4, vis.height + 4); vx.globalAlpha = 1;
   vx.globalCompositeOperation = 'destination-out'; vx.fillStyle = '#000';
   for (var i=0;i<holes.length;i++) vx.fillRect(holes[i][0]*D, holes[i][1]*D, holes[i][2]*D, holes[i][3]*D);
   vx.globalCompositeOperation = 'source-over';
@@ -181,18 +198,18 @@ function frame(t){
   compose();
 }
 function startFx(){ if (reduce || rafId) return; last = 0; accT = 0; rafId = requestAnimationFrame(frame); }
-function stopFx(){ if (rafId) cancelAnimationFrame(rafId); rafId = 0; N = 0; next = {}; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
+function stopFx(){ if (rafId) cancelAnimationFrame(rafId); rafId = 0; N = 0; next = {}; rockets = []; sx.clearRect(0,0,W,H); vx.clearRect(0,0,vis.width,vis.height); }
 
 var lastJson = '';
 function syncPending(){
-  // upload any best scores saved on this device that the server has not seen yet
+  // re-send records the player agreed to post but that did not reach the server yet
   if (!myIni()) return Promise.resolve();
   var jobs = [];
   GAMES.forEach(function(g){
-    var best = parseInt(get('arcade.' + g[0] + '.best'), 10), sent = parseInt(get('arcade.lb.sent.' + g[0]), 10) || 0;
-    if (!(best > 0) || best <= sent) return;
-    jobs.push(fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), slug: g[0], score: best, initials: myIni() }) })
-      .then(function(r){ if (r.ok) set('arcade.lb.sent.' + g[0], String(best)); }).catch(function(){}));
+    var okv = parseInt(get('arcade.lb.ok.' + g[0]), 10) || 0, sent = parseInt(get('arcade.lb.sent.' + g[0]), 10) || 0;
+    if (!(okv > 0) || okv <= sent) return;
+    jobs.push(fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), slug: g[0], score: okv, initials: myIni() }) })
+      .then(function(r){ if (r.ok) set('arcade.lb.sent.' + g[0], String(okv)); }).catch(function(){}));
   });
   return Promise.all(jobs);
 }
@@ -210,7 +227,8 @@ function load(silent){
     var u = unit(slug), h = '<ol>';
     d.top.forEach(function(t){
       var tier = t.rank <= 5 ? t.rank : 0;
-      h += '<li class="'+(tier?'t'+tier:'p')+(t.me?' me':'')+'"'+(tier?' data-tier="'+tier+'"':'')+'><span class="n">'+t.rank+'</span><span class="i">'+esc(t.initials)+'</span><span class="s">'+t.score.toLocaleString('ko-KR')+esc(u)+'</span></li>';
+      var L = String(t.initials).length, base = [0,60,48,40,33,28][tier] || 19, fs = L > 3 ? ' style="font-size:'+Math.round(base*Math.max(0.5, 3.4/L))+'px"' : '';
+      h += '<li class="'+(tier?'t'+tier:'p')+(t.me?' me':'')+'"'+(tier?' data-tier="'+tier+'"':'')+'><span class="n">'+t.rank+'</span><span class="i"'+fs+'>'+esc(t.initials)+'</span><span class="s">'+t.score.toLocaleString('ko-KR')+esc(u)+'</span></li>';
     });
     h += '</ol>';
     if (d.me && d.me.rank > 20) h += '<p class="msg">내 순위 '+d.me.rank+'위 · '+d.me.score.toLocaleString('ko-KR')+esc(u)+'</p>';
@@ -222,7 +240,7 @@ sel.addEventListener('change', function(){ load(false); });
 openBtn.addEventListener('click', function(){ openBtn.style.display='none'; edit.style.display='flex'; ini.value = myIni(); ini.focus(); });
 document.getElementById('save').addEventListener('click', function(){
   var v = ini.value.trim().toUpperCase();
-  if (!/^[A-Z0-9가-힣ㄱ-ㅎ]{1,3}$/.test(v)) { saved.textContent = '1~3글자(영문·숫자·한글)로 써 주세요'; return; }
+  if (!/^[A-Z0-9가-힣ㄱ-ㅎㅏ-ㅣ]{1,6}$/.test(v)) { saved.textContent = '1~6글자(영문·숫자·한글)로 써 주세요'; return; }
   set('arcade.lb.initials', v); showBtn(); edit.style.display='none'; openBtn.style.display='';
   fetch('/api/score', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id: id(), initials: v }) }).then(function(r){ saved.textContent = r.ok ? '저장했어요!' : '저장했어요 (서버 준비 중)'; refresh(false); }).catch(function(){ saved.textContent = '저장했어요'; });
 });

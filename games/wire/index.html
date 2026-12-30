@@ -1,0 +1,932 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>찌릿찌릿</title>
+<meta name="theme-color" content="#14324a">
+<meta name="description" content="고리를 끌고 구불구불한 전선 끝까지! 닿으면 찌릿, 아슬아슬하게 지나가면 보너스">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Do+Hyeon&display=swap">
+<style>
+/* Visual world: a school science lab at dusk. Deep teal lab bench, copper wire,
+   a battery at one end and a light bulb at the other. */
+:root {
+  --bench: #14324a;
+  --panel: rgba(14, 34, 52, 0.97);
+  --hud-bg: rgba(8, 24, 40, 0.74);
+  --cream: #f3f8ff;
+  --cream-dim: #b6cde0;
+  --ink: #0b1a28;
+  --accent: #ffc83d;
+  --accent-deep: #b97f00;
+  --red: #ff6070;
+  --mint: #6ff0d2;
+  --font-d: "Black Han Sans", "Do Hyeon", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  --font-b: "Do Hyeon", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  height: 100%; margin: 0; overflow: hidden;
+  background: var(--bench); color: var(--cream); font-family: var(--font-b);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; touch-action: none;
+}
+#stage { position: fixed; inset: 0; overflow: hidden; touch-action: none; }
+#c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#probe { position: absolute; visibility: hidden; pointer-events: none; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+
+/* ---------- HUD ---------- */
+#hud {
+  position: absolute; top: 0; left: 0; width: 100%;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) calc(env(safe-area-inset-right, 0px) + 10px) 0 calc(env(safe-area-inset-left, 0px) + 10px);
+  display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none;
+}
+#hud.hidden { display: none; }
+.hud-left { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.score {
+  display: flex; align-items: stretch; background: var(--hud-bg);
+  border: 2px solid rgba(243, 248, 255, 0.8); border-radius: 12px; overflow: hidden;
+}
+.score .lbl { background: var(--accent); color: var(--ink); font-family: var(--font-d); display: flex; align-items: center; padding: 0 9px; font-size: 15px; }
+.score .num { font-family: var(--font-d); font-size: 28px; line-height: 1; color: var(--accent); padding: 6px 10px 4px; min-width: 76px; text-align: center; }
+.subpill { font-size: 14px; color: var(--cream-dim); background: var(--hud-bg); border-radius: 10px; padding: 3px 10px 4px; white-space: nowrap; }
+.subpill b { color: var(--cream); font-weight: normal; }
+.hud-rcol { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.hud-right { display: flex; gap: 8px; pointer-events: auto; }
+.icon-btn {
+  width: 44px; height: 44px; border-radius: 50%; padding: 0;
+  border: 2px solid rgba(243, 248, 255, 0.8); background: var(--hud-bg); color: var(--cream);
+  display: grid; place-items: center; cursor: pointer; touch-action: manipulation;
+}
+.icon-btn:active { transform: translateY(2px); }
+.icon-btn svg { width: 22px; height: 22px; display: block; }
+.lives { display: flex; align-items: center; gap: 3px; background: var(--hud-bg); border: 2px solid rgba(243, 248, 255, 0.8); border-radius: 12px; padding: 3px 7px; }
+.lives svg { width: 23px; height: 21px; display: block; }
+.lives svg path { fill: var(--red); stroke: var(--ink); stroke-width: 2; }
+.lives svg.lost path { fill: transparent; stroke: var(--cream-dim); stroke-dasharray: 3 2.5; }
+.lives svg.lost { opacity: 0.6; }
+
+/* ---------- overlays ---------- */
+.overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  padding: calc(env(safe-area-inset-top, 0px) + 62px) calc(env(safe-area-inset-right, 0px) + 16px) calc(env(safe-area-inset-bottom, 0px) + 16px) calc(env(safe-area-inset-left, 0px) + 16px);
+  overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+}
+.overlay.hidden { display: none; }
+.overlay.dim { background: rgba(4, 14, 26, 0.62); }
+#scrTitle { background: rgba(4, 14, 26, 0.34); }
+#scrPause { justify-content: center; }
+.card {
+  position: relative; width: 100%; max-width: 380px; margin: 0 auto;
+  background: var(--panel); color: var(--cream);
+  border: 2px solid rgba(243, 248, 255, 0.85); border-radius: 22px;
+  box-shadow: 0 8px 0 rgba(2, 8, 16, 0.85);
+  padding: 20px 18px 16px; text-align: center; animation: cardIn 0.35s cubic-bezier(.2, 1.4, .4, 1);
+}
+@keyframes cardIn { from { transform: translateY(18px) scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
+.overlay > .card { flex: none; }
+.mascot { display: block; width: 180px; height: 100px; margin: 0 auto 4px; }
+.tag { display: inline-block; font-size: 13px; letter-spacing: 1px; color: var(--ink); background: var(--cream); padding: 3px 10px 2px; border-radius: 6px; transform: rotate(-2deg); }
+.logo {
+  margin: 10px 0 0; font-family: var(--font-d); font-weight: normal; font-size: 52px; line-height: 1;
+  color: var(--accent); white-space: nowrap;
+  text-shadow: 0 5px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 -3px 0 var(--ink), 0 0 24px rgba(255, 200, 61, 0.4);
+}
+.logo span { display: inline-block; animation: jit 2.4s ease-in-out infinite; }
+.logo span:nth-child(3), .logo span:nth-child(4) { color: var(--mint); animation-delay: 0.3s; }
+@keyframes jit { 0%, 72%, 100% { transform: none; } 76% { transform: translateY(-4px) rotate(-6deg); } 80% { transform: translateY(1px) rotate(5deg); } 84% { transform: translateY(-2px) rotate(-3deg); } }
+.hook { margin: 10px 0 12px; font-size: 17px; color: var(--cream-dim); word-break: keep-all; line-height: 1.35; }
+.howto { background: rgba(243, 248, 255, 0.06); border: 1px solid rgba(243, 248, 255, 0.22); border-radius: 14px; padding: 8px 12px; text-align: left; font-size: 15px; line-height: 1.4; }
+.howto p { margin: 5px 0; display: flex; gap: 9px; align-items: baseline; word-break: keep-all; }
+.howto .k { flex: none; min-width: 66px; text-align: center; font-size: 13px; color: var(--accent); border: 1px solid rgba(255, 200, 61, 0.6); border-radius: 7px; padding: 1px 5px; }
+.best-line { margin: 12px 0; font-size: 16px; color: var(--cream-dim); }
+.best-line b { color: var(--accent); font-weight: normal; font-family: var(--font-d); font-size: 21px; }
+.btn {
+  display: block; width: 100%; min-height: 56px; border-radius: 16px;
+  border: 2px solid var(--ink); background: var(--accent); color: var(--ink);
+  font-family: var(--font-d); font-size: 24px; letter-spacing: 1px; cursor: pointer;
+  box-shadow: 0 5px 0 var(--accent-deep); touch-action: manipulation;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--accent-deep); }
+.btn.sub { background: transparent; color: var(--cream); border: 2px solid rgba(243, 248, 255, 0.55); box-shadow: none; font-family: var(--font-b); font-size: 19px; min-height: 50px; margin-top: 12px; }
+.btn:focus-visible, .icon-btn:focus-visible, .back:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; }
+.keyhint { margin: 9px 0 0; font-size: 13px; color: var(--cream-dim); }
+/* a tall card scrolls; the start button stays glued to the bottom of the screen */
+.dock { position: sticky; bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); z-index: 3; margin: 0 -18px -16px; padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 14px); background: #0e2234; border-radius: 0 0 20px 20px; }
+.back {
+  position: absolute; left: calc(env(safe-area-inset-left, 0px) + 10px); top: calc(env(safe-area-inset-top, 0px) + 10px);
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px;
+  background: var(--hud-bg); color: var(--cream); border: 2px solid rgba(243, 248, 255, 0.8); border-radius: 22px;
+  text-decoration: none; font-size: 16px; z-index: 2;
+}
+.res-title { margin: 2px 0 0; font-size: 25px; font-weight: normal; font-family: var(--font-d); }
+.res-big { margin: 8px 0 0; font-family: var(--font-d); font-size: 72px; line-height: 1; color: var(--accent); text-shadow: 0 4px 0 var(--ink); }
+.res-big small { font-family: var(--font-b); font-size: 22px; color: var(--cream); margin-left: 6px; text-shadow: none; }
+.badge { display: inline-block; margin-top: 8px; padding: 4px 14px 5px; border-radius: 12px; background: var(--mint); color: var(--ink); font-family: var(--font-d); font-size: 17px; border: 2px solid var(--ink); }
+.badge.hidden { display: none; }
+.stats { margin: 12px 0 14px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.stats div { background: rgba(243, 248, 255, 0.06); border: 1px solid rgba(243, 248, 255, 0.22); border-radius: 12px; padding: 6px 2px 5px; font-size: 12.5px; color: var(--cream-dim); }
+.stats b { display: block; font-weight: normal; font-family: var(--font-d); font-size: 21px; color: var(--cream); margin-top: 2px; }
+
+@media (max-height: 700px) {
+  .mascot { display: none; }
+  .logo { font-size: 44px; }
+  .res-big { font-size: 56px; }
+}
+@media (min-aspect-ratio: 23/20) {
+  .hud-left { flex-direction: row; align-items: center; }
+  .hud-rcol { flex-direction: row-reverse; align-items: center; }
+}
+@media (max-height: 520px) {
+  .overlay { padding-top: calc(env(safe-area-inset-top, 0px) + 8px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+  .overlay > .card { max-width: 640px; padding: 10px 16px 12px; }
+  #scrPause > .card { max-width: 380px; }
+  .back, .tag, .keyhint { display: none; }
+  .logo { font-size: 34px; margin-top: 2px; }
+  .hook { margin: 4px 0 8px; font-size: 14.5px; }
+  .howto { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; font-size: 13px; padding: 4px 10px; }
+  .howto p { margin: 3px 0; }
+  .howto .k { min-width: 56px; font-size: 12px; }
+  .best-line { margin: 6px 0 8px; }
+  .btn { min-height: 46px; font-size: 20px; }
+  .btn.sub { min-height: 44px; margin-top: 8px; }
+  .dock { margin-left: -16px; margin-right: -16px; padding-top: 8px; padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); margin-bottom: -12px; bottom: calc(-8px - env(safe-area-inset-bottom, 0px)); }
+  .res-big { font-size: 46px; margin-top: 0; }
+  .stats { margin: 8px 0 10px; }
+  .badge { margin-top: 2px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo span, .card { animation: none; }
+}
+</style>
+<script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/assets/lb.js"></script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" aria-label="찌릿찌릿 게임 화면"></canvas>
+  <div id="probe"></div>
+
+  <div id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="score"><span class="lbl">점수</span><span class="num" id="hScore">0</span></div>
+      <div class="subpill"><b id="hLevel">1</b>판 · 최고 <b id="hBest">0</b></div>
+    </div>
+    <div class="hud-rcol">
+      <div class="hud-right">
+        <button class="icon-btn" id="btnMute" type="button" aria-label="소리 끄기"></button>
+        <button class="icon-btn" id="btnPause" type="button" aria-label="잠깐 멈추기"></button>
+      </div>
+      <div class="lives" id="hLives" role="img" aria-label="남은 하트 3개"></div>
+    </div>
+  </div>
+
+  <!-- title -->
+  <div class="overlay" id="scrTitle">
+    <a href="../../index.html" class="back">← 게임 목록</a>
+    <div class="card">
+      <canvas class="mascot" id="mascot" width="360" height="200" aria-hidden="true"></canvas>
+      <span class="tag">과학실 손끝 집중 게임</span>
+      <h1 class="logo" aria-label="찌릿찌릿"><span>찌</span><span>릿</span><span>찌</span><span>릿</span></h1>
+      <p class="hook">고리를 끌고 가되, 구불구불 전선에 닿으면 찌릿!</p>
+      <div class="howto">
+        <p><span class="k">끌기</span><span>화면 아무 곳이나 누른 채 움직이면 고리가 똑같이 따라 움직여요</span></p>
+        <p><span class="k">전구</span><span>전선 끝 전구까지 가면 판 통과! 빨리 갈수록 보너스가 커요</span></p>
+        <p><span class="k">아슬!</span><span>전선에 닿을락 말락 지나가면 콤보 점수를 더 받아요</span></p>
+        <p><span class="k">하트 3개</span><span>전선이 고리에 닿으면 하나씩 줄어요. 별도 챙겨요</span></p>
+      </div>
+      <p class="best-line">최고 기록 <b id="tBest">0</b>점</p>
+      <div class="dock">
+        <button class="btn" id="btnStart" type="button">시작하기</button>
+        <p class="keyhint">스페이스 시작 · Esc 멈춤 · M 소리</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- pause -->
+  <div class="overlay dim hidden" id="scrPause">
+    <div class="card">
+      <h2 class="res-title">잠깐 쉬는 중이에요</h2>
+      <p class="hook">지금까지 <b id="pScore">0</b>점이에요. 남은 하트 <b id="pLives">3</b>개</p>
+      <button class="btn" id="btnResume" type="button">계속하기</button>
+      <button class="btn sub" id="btnPauseRestart" type="button">처음부터 다시 하기</button>
+    </div>
+  </div>
+
+  <!-- result -->
+  <div class="overlay dim hidden" id="scrOver">
+    <a href="../../index.html" class="back">← 게임 목록</a>
+    <div class="card">
+      <h2 class="res-title" id="rTitle">찌릿! 하트를 다 썼어요</h2>
+      <div class="res-big"><span id="rScore">0</span><small>점</small></div>
+      <div class="badge hidden" id="rBadge">새 기록이에요!</div>
+      <div class="stats">
+        <div>최고 기록<b id="rBest">0</b></div>
+        <div>켠 전구<b id="rBulbs">0</b></div>
+        <div>최대 아슬<b id="rCombo">0</b></div>
+      </div>
+      <div class="dock">
+        <button class="btn" id="btnRestart" type="button">다시 하기</button>
+        <p class="keyhint">스페이스바로도 다시 할 수 있어요</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+//#LOGIC-START
+// Pure rules. Board units: x 0..100 (across), y 0..160 (forward, from battery to bulb).
+const CFG = {
+  W: 100, H: 160, Y0: 17, Y1: 142, LEAD: 9, WIRE_R: 0.9,
+  LIVES: 3, SUB: 0.4, WIN: 5, BACK: 7, BUZZ_T: 1.0, CLEAR_T: 1.5,
+  DIST_PTS: 2, CLEAR_PTS: 500, TIME_PTS: 30, STAR_PTS: 50, NEAR_AT: 0.62, NEAR_LEN: 10, NEAR_PTS: 20,
+};
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Difficulty of one board. rho = smallest bend radius (always >= 1.8 x ring radius).
+function levelSpec(level) {
+  const k = clamp((level - 1) / 8, 0, 1), mix = (a, b) => a + (b - a) * k;
+  const R = mix(9.2, 5.6), tol = R - CFG.WIRE_R;
+  return {
+    R, tol,
+    rho: Math.max(mix(22, 11), R * 1.8),
+    theta: mix(44, 70) * Math.PI / 180,          // steepest heading away from "straight ahead"
+    amp: mix(19, 33),                            // how far the wire swings from the middle
+    wob: level >= 3 ? Math.min(tol * 0.75, 2.2 + 0.5 * (level - 3)) : 0,
+    wobW: Math.PI * 2 / Math.max(3.4, 4.8 - 0.15 * (level - 3)),
+  };
+}
+function buildPath(sp, r) {
+  const pts = [[50, CFG.Y0]];
+  let x = 50, y = CFG.Y0, th = 0, s = 0, dir = r() < 0.5 ? -1 : 1;
+  const turnAt = () => 50 + dir * sp.amp * (0.6 + 0.4 * r());
+  let tx = turnAt();
+  while (y < CFG.Y1 && s < 600) {
+    let target = dir * sp.theta;
+    if (s < CFG.LEAD || y > CFG.Y1 - CFG.LEAD - sp.rho * 0.9) target = 0;
+    else if ((tx - x) * dir <= sp.rho * (1 - Math.cos(th)) * (th * dir > 0 ? 1 : 0)) { dir = -dir; tx = turnAt(); target = dir * sp.theta; }
+    th += clamp(target - th, -1 / sp.rho, 1 / sp.rho);
+    x += Math.sin(th); y += Math.cos(th); s += 1;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+// The wire never doubles back onto itself and stays inside the board.
+function pathOk(pts, sp) {
+  const gap = 2 * sp.R + 2, skip = Math.ceil(Math.PI * sp.R * 1.3);
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p[0] < sp.R + 3 || p[0] > CFG.W - sp.R - 3) return false;
+    for (let j = i + skip; j < pts.length; j += 2) if (Math.hypot(p[0] - pts[j][0], p[1] - pts[j][1]) < gap) return false;
+  }
+  return true;
+}
+function genWire(seed, level) {
+  const sp = levelSpec(level);
+  let pts = null, r = null;
+  for (let i = 0; i < 60; i++) {
+    r = mulberry32((seed + level * 104729 + i * 7907) | 0);
+    pts = buildPath(sp, r);
+    if (pathOk(pts, sp)) break;
+    pts = null;
+  }
+  if (!pts) { pts = []; for (let y = CFG.Y0; y <= CFG.Y1; y++) pts.push([50, y]); } // safety net
+  const n = pts.length, L = n - 1; // points are exactly 1 unit apart
+  let wob = null;
+  if (sp.wob > 0) {
+    const len = Math.min(70, L * 0.42), s0 = L * 0.22 + r() * (L * 0.78 - len - L * 0.14);
+    wob = { s0, s1: s0 + len, B: sp.wob, w: sp.wobW, ph: r() * 6.28 };
+  }
+  const stars = [0.27, 0.52, 0.77].map((f) => ({ s: Math.round(L * (f + (r() - 0.5) * 0.1)), got: false }));
+  return { pts, L, wob, stars, spec: sp, level, time: Math.round(L / 13 + 4) };
+}
+function wobAt(wire, s, t) {
+  const w = wire.wob;
+  if (!w || s <= w.s0 || s >= w.s1) return 0;
+  return w.B * 0.5 * (1 - Math.cos((s - w.s0) / (w.s1 - w.s0) * Math.PI * 2)) * Math.sin(t * w.w + w.ph);
+}
+function wirePoint(wire, s, t) {
+  s = clamp(s, 0, wire.L);
+  const i = Math.min(wire.pts.length - 2, Math.floor(s)), f = s - i, a = wire.pts[i], b = wire.pts[i + 1];
+  return { x: a[0] + (b[0] - a[0]) * f + wobAt(wire, s, t), y: a[1] + (b[1] - a[1]) * f };
+}
+// Closest point of the wire, searched only near `hint` so the ring can never hop to another stretch.
+function nearest(wire, x, y, hint, t) {
+  const lo = Math.max(0, Math.floor(hint - CFG.WIN)), hi = Math.min(wire.L, Math.ceil(hint + CFG.WIN));
+  let best = null, a = wirePoint(wire, lo, t);
+  for (let i = lo; i < hi; i++) {
+    const b = wirePoint(wire, i + 1, t), dx = b.x - a.x, dy = b.y - a.y, ll = dx * dx + dy * dy || 1;
+    const f = clamp(((x - a.x) * dx + (y - a.y) * dy) / ll, 0, 1);
+    const px = a.x + dx * f, py = a.y + dy * f, d = Math.hypot(x - px, y - py);
+    if (!best || d < best.d) best = { d, s: i + f, x: px, y: py, tx: dx, ty: dy };
+    a = b;
+  }
+  return best;
+}
+function createWorld(seed) {
+  const W = {
+    level: 0, score: 0, lives: CFG.LIVES, combo: 0, maxCombo: 0, bulbs: 0, t: 0, over: false,
+    state: 'play', timer: 0, held: false, wire: null, x: 50, y: CFG.Y0, s: 0, d: 0, maxS: 0,
+    timeLeft: 0, started: false, nearAcc: 0, distAcc: 0, ev: [], hit: null,
+    next() {
+      this.level++; this.wire = genWire(seed, this.level);
+      this.timeLeft = this.wire.time; this.started = false; this.maxS = 0; this.nearAcc = 0; this.state = 'play';
+      this.place(0);
+    },
+    place(s) { const p = wirePoint(this.wire, s, this.t); this.s = s; this.x = p.x; this.y = p.y; this.d = 0; this.held = false; },
+    buzz(n) {
+      this.lives--; this.combo = 0; this.nearAcc = 0; this.held = false;
+      this.state = 'buzz'; this.timer = CFG.BUZZ_T; this.hit = n;
+      this.ev.push({ type: 'buzz' });
+    },
+    check() {
+      const n = nearest(this.wire, this.x, this.y, this.s, this.t);
+      this.d = n.d;
+      if (n.d > this.wire.spec.tol) { this.buzz(n); return null; }
+      this.s = n.s; return n;
+    },
+    progress() {
+      const gain = this.s - this.maxS;
+      if (gain <= 0) return;
+      this.maxS = this.s;
+      this.distAcc += gain * CFG.DIST_PTS;
+      const whole = Math.floor(this.distAcc); this.distAcc -= whole; this.score += whole;
+      if (this.d > this.wire.spec.tol * CFG.NEAR_AT) {
+        this.nearAcc += gain;
+        if (this.nearAcc >= CFG.NEAR_LEN) {
+          this.nearAcc -= CFG.NEAR_LEN; this.combo++; this.maxCombo = Math.max(this.maxCombo, this.combo);
+          const pts = CFG.NEAR_PTS * Math.min(this.combo, 10); this.score += pts;
+          this.ev.push({ type: 'near', pts, combo: this.combo });
+        }
+      }
+      for (const st of this.wire.stars) if (!st.got && this.maxS >= st.s) { st.got = true; this.score += CFG.STAR_PTS; this.ev.push({ type: 'star', s: st.s }); }
+      if (this.s >= this.wire.L - 0.6) {
+        const bonus = Math.max(0, Math.floor(this.timeLeft)) * CFG.TIME_PTS;
+        this.score += CFG.CLEAR_PTS + bonus; this.bulbs++;
+        this.state = 'clear'; this.timer = CFG.CLEAR_T; this.held = false;
+        this.ev.push({ type: 'clear', bonus });
+      }
+    },
+    // drag by (dx,dy) board units, cut into tiny steps so a fast swipe cannot jump over the wire
+    move(dx, dy) {
+      if (this.state !== 'play' || !isFinite(dx) || !isFinite(dy)) return;
+      const len = Math.hypot(dx, dy);
+      if (len <= 0) return;
+      this.started = true;
+      const n = Math.min(2000, Math.ceil(len / CFG.SUB)), sx = dx / n, sy = dy / n;
+      for (let i = 0; i < n && this.state === 'play'; i++) {
+        this.x = clamp(this.x + sx, 0, CFG.W);
+        this.y = clamp(this.y + sy, CFG.Y0, CFG.H); // the battery block stops the ring going back further
+        if (this.check()) this.progress();
+      }
+    },
+    step(dt) {
+      if (this.over) return;
+      const t0 = this.t; this.t += dt;
+      if (this.state === 'play') {
+        if (this.started) this.timeLeft = Math.max(0, this.timeLeft - dt);
+        // a released ring rides along with a swaying wire; a held one must be steered
+        if (!this.held) this.x += wobAt(this.wire, this.s, this.t) - wobAt(this.wire, this.s, t0);
+        if (this.wire.wob) this.check();
+      } else if (this.state === 'buzz') {
+        this.timer -= dt;
+        if (this.timer <= 0) {
+          if (this.lives <= 0) { this.over = true; this.state = 'over'; this.ev.push({ type: 'over' }); }
+          else { this.state = 'play'; this.place(Math.max(0, this.s - CFG.BACK)); }
+        }
+      } else if (this.state === 'clear') {
+        this.timer -= dt;
+        if (this.timer <= 0) { this.next(); this.ev.push({ type: 'level' }); }
+      }
+    },
+  };
+  W.next();
+  return W;
+}
+//#LOGIC-END
+
+// =====================================================================
+// DOM / STATE
+// =====================================================================
+const $ = (id) => document.getElementById(id);
+const TAU = Math.PI * 2;
+const KEY_BEST = 'arcade.wire.best';
+const KEY_MUTE = 'arcade.wire.muted';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) { /* storage unavailable */ } },
+};
+const seedParam = (() => { try { const v = new URLSearchParams(location.search).get('seed'); return v === null || v === '' ? null : (parseInt(v, 10) || 0); } catch (e) { return null; } })();
+const runBase = seedParam === null ? ((Math.random() * 2 ** 31) | 0) : seedParam;
+const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const S = {
+  phase: 'title', // title | playing | paused | dying | over
+  best: parseInt(store.get(KEY_BEST, '0'), 10) || 0,
+  runNo: 0, world: null, demo: null, dieT: 0, overT: 0, shake: 0, now: 0, shown: -1,
+};
+const VM = { cv: $('c'), ctx: $('c').getContext('2d'), bg: document.createElement('canvas'), w: 1, h: 1, dpr: 1, k: 1, ox: 0, oy: 0, land: false };
+const pops = [];
+const sparks = [];
+
+const ICON = {
+  on: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>',
+  off: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l11 7-11 7z"/></svg>',
+};
+const HEART = '<svg viewBox="0 0 24 22"><path d="M12 20.5C5 15 2 11.6 2 7.6 2 4.8 4.2 2.8 6.8 2.8c2 0 3.7 1.1 5.2 3.2 1.5-2.1 3.2-3.2 5.2-3.2 2.6 0 4.8 2 4.8 4.8 0 4-3 7.4-10 12.9z"/></svg>';
+
+// =====================================================================
+// SOUND (Web Audio synth)
+// =====================================================================
+const Sound = {
+  ctx: null, master: null, muted: store.get(KEY_MUTE, '0') === '1',
+  ensure() {
+    try {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        this.ctx = new AC();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.5;
+        this.master.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (e) { this.ctx = null; }
+  },
+  setMuted(m) {
+    this.muted = m; store.set(KEY_MUTE, m ? '1' : '0');
+    if (this.master && this.ctx) { try { this.master.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.02); } catch (e) { /* ignore */ } }
+  },
+  tone(type, f0, f1, dur, vol, delay) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const c = this.ctx, t = c.currentTime + (delay || 0);
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t);
+      if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur * 0.85);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.03);
+    } catch (e) { /* ignore */ }
+  },
+  // soft crackle: low sawtooth chopped into short pulses, muffled by a low-pass
+  zap() {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const c = this.ctx, t = c.currentTime, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(130, t); o.frequency.linearRampToValueAtTime(85, t + 0.4);
+      f.type = 'lowpass'; f.frequency.value = 900;
+      g.gain.setValueAtTime(0.0001, t);
+      for (let i = 0; i < 8; i++) { g.gain.linearRampToValueAtTime(0.3 * (1 - i / 10), t + i * 0.048 + 0.008); g.gain.linearRampToValueAtTime(0.05, t + i * 0.048 + 0.04); }
+      g.gain.linearRampToValueAtTime(0.0001, t + 0.42);
+      o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.45);
+    } catch (e) { /* ignore */ }
+  },
+  near(n) { const f = 660 * Math.pow(2, Math.min(n, 10) / 12); this.tone('triangle', f, f * 1.5, 0.11, 0.2); },
+  star() { this.tone('sine', 1320, 1320, 0.1, 0.22); this.tone('sine', 1976, 1976, 0.18, 0.16, 0.06); },
+  clear() { [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.18, 0.24, i * 0.09)); },
+  start() { [523, 784].forEach((f, i) => this.tone('triangle', f, f, 0.14, 0.2, i * 0.08)); },
+  end() { [392, 330, 262].forEach((f, i) => this.tone('triangle', f, f * 0.95, 0.24, 0.24, 0.1 + i * 0.16)); },
+};
+
+// =====================================================================
+// LAYOUT + DRAWING
+// =====================================================================
+// board -> screen. Portrait: forward is up. Landscape: forward is right.
+function P(x, y) { return VM.land ? [VM.ox + y * VM.k, VM.oy + x * VM.k] : [VM.ox + x * VM.k, VM.oy + (CFG.H - y) * VM.k]; }
+function resize() {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let safeT = 0, safeB = 0, safeL = 0, safeR = 0;
+  try { const cs = getComputedStyle($('probe')); safeT = parseFloat(cs.paddingTop) || 0; safeB = parseFloat(cs.paddingBottom) || 0; safeL = parseFloat(cs.paddingLeft) || 0; safeR = parseFloat(cs.paddingRight) || 0; } catch (e) { /* ignore */ }
+  VM.w = w; VM.h = h; VM.dpr = dpr;
+  VM.cv.width = Math.round(w * dpr); VM.cv.height = Math.round(h * dpr);
+  VM.land = w / h > 1.15;
+  const top = safeT + (VM.land ? 62 : 104), bot = safeB + 8;
+  const aw = w - safeL - safeR - 16, ah = Math.max(80, h - top - bot);
+  const bw = VM.land ? CFG.H : CFG.W, bh = VM.land ? CFG.W : CFG.H;
+  VM.k = Math.max(0.5, Math.min(aw / bw, ah / bh));
+  VM.ox = safeL + 8 + (aw - bw * VM.k) / 2; VM.oy = top + (ah - bh * VM.k) / 2;
+  prerenderBg();
+}
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function prerenderBg() {
+  const w = VM.w, h = VM.h, b = VM.bg, k = VM.k;
+  b.width = VM.cv.width; b.height = VM.cv.height;
+  const c = b.getContext('2d'); c.setTransform(VM.dpr, 0, 0, VM.dpr, 0, 0);
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#1d4762'); g.addColorStop(1, '#0f2a40');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);
+  // pegboard dots
+  c.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 14; y < h; y += 28) for (let x = 14; x < w; x += 28) { c.beginPath(); c.arc(x, y, 2.2, 0, TAU); c.fill(); }
+  // flasks standing along the bottom corners
+  const flask = (x, y, s, col) => {
+    c.save(); c.translate(x, y); c.scale(s, s);
+    c.beginPath(); c.moveTo(-8, -52); c.lineTo(-8, -28); c.lineTo(-24, 0); c.lineTo(24, 0); c.lineTo(8, -28); c.lineTo(8, -52);
+    c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,0.35)'; c.lineWidth = 2.5; c.stroke();
+    c.beginPath(); c.moveTo(-17, -12); c.lineTo(-24, 0); c.lineTo(24, 0); c.lineTo(17, -12); c.closePath(); c.fillStyle = col; c.fill();
+    c.restore();
+  };
+  flask(34, h - 10, 1.1, 'rgba(111,240,210,0.4)'); flask(w - 34, h - 10, 0.9, 'rgba(255,140,190,0.4)');
+  // the experiment board with graph paper
+  const [x0, y0] = VM.land ? P(0, 0) : P(0, CFG.H);
+  const bw = (VM.land ? CFG.H : CFG.W) * k, bh = (VM.land ? CFG.W : CFG.H) * k;
+  rr(c, x0 + 1, y0 + 5, bw - 2, bh, 14); c.fillStyle = 'rgba(0,0,0,0.35)'; c.fill();
+  rr(c, x0 + 1, y0, bw - 2, bh, 14); c.fillStyle = '#163a52'; c.fill();
+  c.save(); c.clip();
+  c.strokeStyle = 'rgba(180,225,255,0.09)'; c.lineWidth = 1;
+  c.beginPath();
+  for (let x = x0; x <= x0 + bw; x += 10 * k) { c.moveTo(x, y0); c.lineTo(x, y0 + bh); }
+  for (let y = y0; y <= y0 + bh; y += 10 * k) { c.moveTo(x0, y); c.lineTo(x0 + bw, y); }
+  c.stroke(); c.restore();
+  rr(c, x0 + 1, y0, bw - 2, bh, 14); c.strokeStyle = 'rgba(220,240,255,0.55)'; c.lineWidth = 2; c.stroke();
+}
+function battery(c, x, y, k) {
+  const bw = 20 * k, bh = 10 * k;
+  c.lineWidth = Math.max(1.5, 0.6 * k); c.strokeStyle = '#0b1a28';
+  c.fillStyle = '#c9d3dc'; rr(c, x + bw / 2 - 1, y - bh * 0.22, 2.4 * k, bh * 0.44, k * 0.6); c.fill(); c.stroke();
+  rr(c, x - bw / 2, y - bh / 2, bw, bh, 2 * k); c.fillStyle = '#3a4a5e'; c.fill(); c.stroke();
+  c.fillStyle = '#ffc83d'; c.fillRect(x + bw * 0.12, y - bh / 2 + 1, bw * 0.34, bh - 2);
+  c.fillStyle = '#f3f8ff'; c.font = 'bold ' + (6 * k) + 'px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('−', x - bw * 0.26, y); c.fillStyle = '#0b1a28'; c.fillText('+', x + bw * 0.29, y);
+}
+function bulb(c, x, y, k, lit, spread) {
+  const r = 6.2 * k;
+  if (lit > 0) {
+    const g = c.createRadialGradient(x, y, r * 0.3, x, y, r * (spread || 4));
+    g.addColorStop(0, 'rgba(255,226,120,' + 0.65 * lit + ')'); g.addColorStop(1, 'rgba(255,226,120,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, r * (spread || 4), 0, TAU); c.fill();
+  }
+  c.lineWidth = Math.max(1.5, 0.6 * k); c.strokeStyle = '#0b1a28';
+  c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = lit > 0.5 ? '#fff0a8' : '#9fc0d6'; c.fill(); c.stroke();
+  c.fillStyle = '#8b98a6'; rr(c, x - r * 0.45, y + r * 0.82, r * 0.9, r * 0.7, k); c.fill(); c.stroke();
+  c.strokeStyle = lit > 0.5 ? '#e07b00' : '#35566e';
+  c.beginPath(); c.moveTo(x - r * 0.3, y + r * 0.7); c.lineTo(x - r * 0.35, y - r * 0.1); c.lineTo(x - r * 0.12, y + r * 0.15); c.lineTo(x + r * 0.12, y - r * 0.25); c.lineTo(x + r * 0.35, y - r * 0.1); c.lineTo(x + r * 0.3, y + r * 0.7); c.stroke();
+}
+function star(c, x, y, r) {
+  c.beginPath();
+  for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 - Math.PI / 2, q = i % 2 ? r * 0.48 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+  c.closePath(); c.fillStyle = '#ffe36b'; c.fill(); c.strokeStyle = '#8a5a00'; c.lineWidth = Math.max(1, r * 0.14); c.stroke();
+}
+function strokePath(c, pts, width, col) {
+  c.beginPath();
+  pts.forEach((p, i) => { i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); });
+  c.strokeStyle = col; c.lineWidth = width; c.stroke();
+}
+// The ring is a loop seen at an angle: long axis across the wire, short axis along it.
+function ringHalf(c, cx, cy, ang, R, front, col, lw) {
+  c.save(); c.translate(cx, cy); c.rotate(ang);
+  c.beginPath(); c.ellipse(0, 0, R * 0.42, R, 0, front ? -Math.PI / 2 : Math.PI / 2, front ? Math.PI / 2 : Math.PI * 1.5);
+  c.lineCap = 'round';
+  c.strokeStyle = '#0b1a28'; c.lineWidth = lw + 3; c.stroke();
+  c.strokeStyle = col; c.lineWidth = lw; c.stroke();
+  c.restore();
+}
+function render() {
+  const c = VM.ctx, k = VM.k;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(VM.bg, 0, 0);
+  c.setTransform(VM.dpr, 0, 0, VM.dpr, 0, 0);
+  const W = S.world || S.demo, wire = W.wire, sp = wire.spec;
+  if (S.shake > 0 && !reduced) c.translate(Math.sin(S.now * 70) * S.shake * 4, Math.cos(S.now * 53) * S.shake * 3);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+
+  const pts = [];
+  for (let s = 0; s <= wire.L; s++) { const p = wirePoint(wire, s, W.t); pts.push(P(p.x, p.y)); }
+  const a = pts[0], b = pts[pts.length - 1];
+  const bat = P(wire.pts[0][0], 7), bl = P(wire.pts[wire.L][0], wire.pts[wire.L][1] + 9);
+  strokePath(c, [bat, a], 2.2 * k, '#c0475a');
+  strokePath(c, [b, bl], 2.2 * k, '#c0475a');
+  // swaying stretch gets a soft mint halo so it can be seen coming
+  if (wire.wob) {
+    const seg = pts.slice(Math.floor(wire.wob.s0), Math.ceil(wire.wob.s1) + 1);
+    strokePath(c, seg, 7 * k, 'rgba(111,240,210,0.13)');
+  }
+  strokePath(c, pts, CFG.WIRE_R * 2 * k + 3, '#0b1a28');
+  strokePath(c, pts, CFG.WIRE_R * 2 * k, '#e08a45');
+  strokePath(c, pts, CFG.WIRE_R * 0.6 * k, '#ffd0a0');
+  battery(c, bat[0], bat[1], k);
+  const cleared = W.state === 'clear';
+  bulb(c, bl[0], bl[1], k, cleared ? clamp((CFG.CLEAR_T - W.timer) * 2.5, 0, 1) : 0);
+  for (const st of wire.stars) if (!st.got) { const p = wirePoint(wire, st.s, W.t), q = P(p.x, p.y); star(c, q[0], q[1], 2.8 * k); }
+
+  // ring + handle
+  const buzzing = W.state === 'buzz' || W.state === 'over';
+  const n = nearest(wire, W.x, W.y, W.s, W.t);
+  const q = P(W.x, W.y), q2 = P(W.x + n.tx, W.y + n.ty);
+  const ang = Math.atan2(q2[1] - q[1], q2[0] - q[0]);
+  const risk = W.state === 'play' && W.d > sp.tol * CFG.NEAR_AT;
+  const col = buzzing ? '#ff6070' : risk ? '#ff9f43' : '#6ff0d2';
+  const R = sp.R * k, lw = Math.max(3, 1.5 * k);
+  // handle leaves from whichever end of the loop is lower / more to the right
+  let hx = -Math.sin(ang), hy = Math.cos(ang);
+  if (hx + hy * 1.2 < 0) { hx = -hx; hy = -hy; }
+  const h0 = [q[0] + hx * R, q[1] + hy * R], h1 = [q[0] + hx * (R + 9 * k), q[1] + hy * (R + 9 * k)];
+  strokePath(c, [h0, h1], lw + 3, '#0b1a28'); strokePath(c, [h0, h1], lw, '#c9d3dc');
+  strokePath(c, [[h0[0] * 0.4 + h1[0] * 0.6, h0[1] * 0.4 + h1[1] * 0.6], h1], lw * 2, '#d8485a');
+  ringHalf(c, q[0], q[1], ang, R, false, col, lw);
+  // redraw the little bit of wire inside the loop so it looks threaded
+  const si = Math.round(W.s), back = pts.slice(Math.max(0, si), Math.min(pts.length, si + Math.ceil(sp.R * 0.5) + 1));
+  if (back.length > 1 && !buzzing) { c.lineCap = 'butt'; strokePath(c, back, CFG.WIRE_R * 2 * k, '#e08a45'); c.lineCap = 'round'; }
+  ringHalf(c, q[0], q[1], ang, R, true, col, lw);
+
+  if (buzzing && W.hit) {
+    const at = P(W.hit.x, W.hit.y);
+    const frameNo = reduced ? 0 : Math.floor(S.now * 12);
+    const rnd = mulberry32(frameNo + 7);
+    for (let i = 0; i < 6; i++) {
+      const th = i / 6 * TAU + rnd() * 0.6;
+      const arc = [at];
+      for (let j = 1; j <= 3; j++) { const d = j * 2.8 * k, off = (rnd() - 0.5) * 3 * k; arc.push([at[0] + Math.cos(th) * d - Math.sin(th) * off, at[1] + Math.sin(th) * d + Math.cos(th) * off]); }
+      strokePath(c, arc, Math.max(3, 1.1 * k), '#2b6fd0'); strokePath(c, arc, Math.max(1.2, 0.45 * k), '#dff6ff');
+    }
+  }
+
+  // time bonus bar along the top edge of the board
+  if (S.world) {
+    const [x0, y0] = VM.land ? P(0, 0) : P(0, CFG.H);
+    const bw = (VM.land ? CFG.H : CFG.W) * k, f = clamp(W.timeLeft / wire.time, 0, 1);
+    const px = x0 + 14, py = y0 + 6, pw = bw - 28, ph = Math.max(5, 1.6 * k);
+    rr(c, px, py, pw, ph, ph / 2); c.fillStyle = 'rgba(0,0,0,0.4)'; c.fill();
+    if (f > 0) { rr(c, px, py, Math.max(ph, pw * f), ph, ph / 2); c.fillStyle = f > 0.3 ? '#ffc83d' : '#ff6070'; c.fill(); }
+    if (!W.started && W.state === 'play' && S.phase === 'playing') {
+      const m = P(50, W.level === 1 ? 30 : 28);
+      label(c, VM.land ? m[0] + 12 * k : VM.w / 2, VM.land ? VM.oy + 92 * k : m[1] + 2 * k, W.level + '판 · 누른 채 움직여요', '#f3f8ff', Math.max(14, 5 * k));
+    }
+  }
+  for (const s of sparks) { const p = P(s.x, s.y); c.globalAlpha = clamp(1 - s.age / s.life, 0, 1); c.fillStyle = s.col; c.beginPath(); c.arc(p[0], p[1], s.r * k, 0, TAU); c.fill(); }
+  c.globalAlpha = 1;
+  for (const p of pops) {
+    const at = P(p.x, p.y);
+    c.globalAlpha = clamp((p.life - p.age) * 3, 0, 1);
+    const size = Math.max(14, p.size * k);
+    c.font = size + 'px "Black Han Sans", sans-serif';
+    const half = c.measureText(p.text).width / 2 + 6;
+    label(c, clamp(at[0], half, VM.w - half), at[1] + p.off * size - (reduced ? 0 : p.age * 22), p.text, p.col, size);
+    c.globalAlpha = 1;
+  }
+}
+function label(c, x, y, text, col, size) {
+  c.font = size + 'px "Black Han Sans", "Do Hyeon", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.lineWidth = size * 0.24; c.strokeStyle = '#0b1a28'; c.strokeText(text, x, y);
+  c.fillStyle = col; c.fillText(text, x, y);
+}
+function drawMascot() {
+  const cv = $('mascot');
+  if (!cv.offsetParent) return;
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, 360, 200);
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const pts = [];
+  for (let x = 62; x <= 296; x += 6) pts.push([x, 122 + Math.sin((x - 62) / 37) * 38]);
+  const end = pts[pts.length - 1];
+  strokePath(c, pts, 14, '#0b1a28'); strokePath(c, pts, 9, '#e08a45');
+  battery(c, 38, 122, 2.8); bulb(c, 318, end[1] - 22, 3.6, 0.5 + 0.3 * Math.sin(S.now * 2), 1.8);
+  const i = 12 + Math.round((reduced ? 0 : Math.sin(S.now * 1.1)) * 9), p = pts[i], n = pts[i + 1];
+  const ang = Math.atan2(n[1] - p[1], n[0] - p[0]);
+  ringHalf(c, p[0], p[1], ang, 38, false, '#6ff0d2', 8);
+  strokePath(c, pts.slice(i, i + 4), 9, '#e08a45');
+  ringHalf(c, p[0], p[1], ang, 38, true, '#6ff0d2', 8);
+}
+
+// =====================================================================
+// UI + GAME FLOW
+// =====================================================================
+function uiMute() { $('btnMute').innerHTML = Sound.muted ? ICON.off : ICON.on; $('btnMute').setAttribute('aria-label', Sound.muted ? '소리 켜기' : '소리 끄기'); }
+function uiPauseIcon() { $('btnPause').innerHTML = S.phase === 'paused' ? ICON.play : ICON.pause; $('btnPause').setAttribute('aria-label', S.phase === 'paused' ? '계속하기' : '잠깐 멈추기'); }
+function uiLives() {
+  const n = S.world ? Math.max(0, S.world.lives) : CFG.LIVES;
+  $('hLives').querySelectorAll('svg').forEach((s, i) => s.classList.toggle('lost', i >= n));
+  $('hLives').setAttribute('aria-label', '남은 하트 ' + n + '개');
+}
+function uiScore() {
+  const w = S.world; if (!w) return;
+  if (w.score !== S.shown) { S.shown = w.score; $('hScore').textContent = w.score; }
+}
+function uiLevel() { $('hLevel').textContent = S.world ? S.world.level : 1; $('hBest').textContent = S.best; }
+function setScreen(name) {
+  $('scrTitle').classList.toggle('hidden', name !== 'title');
+  $('scrPause').classList.toggle('hidden', name !== 'pause');
+  $('scrOver').classList.toggle('hidden', name !== 'over');
+  $('hud').classList.toggle('hidden', name === 'title' || name === 'over');
+}
+function startGame() {
+  Sound.ensure();
+  release();
+  S.world = createWorld((runBase + S.runNo * 7919) | 0);
+  S.runNo++; S.phase = 'playing'; S.dieT = 0; S.shake = 0; S.shown = -1;
+  pops.length = 0; sparks.length = 0;
+  setScreen('play'); uiPauseIcon(); uiLives(); uiScore(); uiLevel();
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  Sound.start();
+}
+function endRun() {
+  if (S.phase === 'over') return;
+  S.phase = 'over'; S.overT = 0;
+  const w = S.world, n = w.score;
+  const isNew = n > S.best;
+  if (isNew) { S.best = n; store.set(KEY_BEST, String(n)); }
+  window.arcadeEnd && window.arcadeEnd(n);
+  $('rScore').textContent = n; $('rBest').textContent = S.best; $('rBulbs').textContent = w.bulbs; $('rCombo').textContent = w.maxCombo;
+  $('rBadge').classList.toggle('hidden', !(isNew && n > 0));
+  $('rTitle').textContent = w.bulbs >= 5 ? '손끝이 대단해요!' : w.bulbs >= 2 ? '꽤 잘 건넜어요!' : '찌릿! 하트를 다 썼어요';
+  $('tBest').textContent = S.best;
+  setScreen('over'); uiPauseIcon(); Sound.end();
+}
+function pauseGame() {
+  release();
+  if (S.phase !== 'playing') return;
+  S.phase = 'paused';
+  $('pScore').textContent = S.world.score; $('pLives').textContent = Math.max(0, S.world.lives);
+  setScreen('pause'); uiPauseIcon();
+}
+function resumeGame() {
+  if (S.phase !== 'paused') return;
+  Sound.ensure();
+  S.phase = 'playing'; setScreen('play'); uiPauseIcon();
+}
+function pop(x, y, text, col, size, life, off) { pops.push({ x, y, text, col, size, life: life || 0.9, age: 0, off: off || 0 }); }
+function burst(x, y, col, n) {
+  if (reduced) n = Math.ceil(n / 3);
+  for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = 10 + Math.random() * 25; sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 0.6 + Math.random() * 0.8, col, age: 0, life: 0.4 + Math.random() * 0.4 }); }
+}
+function handleEvents() {
+  const w = S.world; if (!w) return;
+  const evs = w.ev; w.ev = [];
+  for (const e of evs) {
+    if (e.type === 'buzz') {
+      release(); S.shake = 1; Sound.zap(); uiLives();
+      pop(w.x, w.y + 11, '찌릿!', '#8fdcff', 11, 1.0);
+      try { navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive && navigator.vibrate(60); } catch (err) { /* ignore */ }
+    } else if (e.type === 'near') {
+      pop(w.x, w.y + 9, '아슬!' + (e.combo > 1 ? ' x' + e.combo : '') + ' +' + e.pts, '#ffb45e', 6, 0.8); Sound.near(e.combo);
+    } else if (e.type === 'star') {
+      burst(w.x, w.y, '#ffe36b', 12); pop(w.x, w.y - 8, '+' + CFG.STAR_PTS, '#ffe36b', 6, 0.7); Sound.star();
+    } else if (e.type === 'clear') {
+      release();
+      const end = w.wire.pts[w.wire.L];
+      burst(end[0], end[1] + 9, '#fff0a8', 30);
+      pop(50, 84, '판 통과! +' + CFG.CLEAR_PTS, '#ffc83d', 10, CFG.CLEAR_T, -0.55);
+      pop(50, 84, e.bonus ? '시간 보너스 +' + e.bonus : '전구가 켜졌어요', '#6ff0d2', 6.5, CFG.CLEAR_T, 0.75);
+      Sound.clear();
+    } else if (e.type === 'level') {
+      uiLevel();
+      if (w.wire.wob && w.level === 3) pop(50, 80, '이제 전선이 출렁여요!', '#6ff0d2', 6.5, 1.8);
+    } else if (e.type === 'over') { S.phase = 'dying'; S.dieT = 0; }
+  }
+  uiScore();
+}
+function update(dt) {
+  S.now += dt;
+  if (S.phase === 'paused') return;
+  S.shake = Math.max(0, S.shake - dt * 3);
+  if (S.phase === 'playing') { S.world.step(dt); handleEvents(); }
+  else if (S.phase === 'dying') { S.dieT += dt; if (S.dieT > 0.3) endRun(); }
+  else if (S.phase === 'over') S.overT += dt;
+  for (let i = pops.length - 1; i >= 0; i--) if ((pops[i].age += dt) > pops[i].life) pops.splice(i, 1);
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const s = sparks[i]; s.x += s.vx * dt; s.y += s.vy * dt;
+    if ((s.age += dt) > s.life) sparks.splice(i, 1);
+  }
+}
+
+// =====================================================================
+// INPUT: relative drag. Exactly one source (pointer / touch / mouse) drives a drag.
+// =====================================================================
+const stage = $('stage');
+let drag = null; // {src, id, x, y}
+const isUiTarget = (t) => !!(t && t.closest && t.closest('button, a, .card, .overlay'));
+function press(src, id, x, y) {
+  Sound.ensure();
+  if (drag || S.phase !== 'playing') return;
+  drag = { src, id, x, y };
+  S.world.held = true;
+}
+function dragTo(src, id, x, y) {
+  if (!drag || drag.src !== src || drag.id !== id) return;
+  const dx = (x - drag.x) / VM.k, dy = (y - drag.y) / VM.k;
+  drag.x = x; drag.y = y;
+  if (S.phase !== 'playing') return;
+  S.world.held = true;
+  if (VM.land) S.world.move(dy, dx); else S.world.move(dx, -dy);
+  handleEvents();
+}
+function release(src, id) {
+  if (src && (!drag || drag.src !== src || drag.id !== id)) return;
+  drag = null;
+  if (S.world) S.world.held = false;
+}
+stage.addEventListener('pointerdown', (e) => {
+  if (isUiTarget(e.target) || (e.pointerType === 'mouse' && e.button > 0)) return;
+  e.preventDefault();
+  press('p', e.pointerId, e.clientX, e.clientY);
+  try { stage.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+});
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse' && e.buttons === 0) { release('p', e.pointerId); return; }
+  dragTo('p', e.pointerId, e.clientX, e.clientY);
+});
+window.addEventListener('pointerup', (e) => release('p', e.pointerId));
+window.addEventListener('pointercancel', (e) => release('p', e.pointerId));
+stage.addEventListener('touchstart', (e) => {
+  if (isUiTarget(e.target)) return;
+  e.preventDefault();
+  const t = e.changedTouches[0];
+  if (t) press('t', t.identifier, t.clientX, t.clientY);
+}, { passive: false });
+window.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) dragTo('t', t.identifier, t.clientX, t.clientY); }, { passive: true });
+window.addEventListener('touchend', (e) => { for (const t of e.changedTouches) release('t', t.identifier); });
+window.addEventListener('touchcancel', () => release());
+stage.addEventListener('mousedown', (e) => { if (!isUiTarget(e.target) && e.button === 0) press('m', 0, e.clientX, e.clientY); });
+window.addEventListener('mousemove', (e) => dragTo('m', 0, e.clientX, e.clientY));
+window.addEventListener('mouseup', () => release('m', 0));
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  if (code === 'Space' || code === 'Enter') {
+    const onBtn = document.activeElement && document.activeElement.tagName === 'BUTTON';
+    if ((code === 'Enter' && onBtn) || e.repeat) return;
+    e.preventDefault();
+    Sound.ensure();
+    if (S.phase === 'title') startGame();
+    else if (S.phase === 'over' && S.overT > 0.5) startGame();
+    else if (S.phase === 'paused') resumeGame();
+  } else if (code === 'Escape' || code === 'KeyP') {
+    if (S.phase === 'playing') pauseGame(); else if (S.phase === 'paused') resumeGame();
+  } else if (code === 'KeyM') { Sound.ensure(); Sound.setMuted(!Sound.muted); uiMute(); }
+});
+$('btnStart').addEventListener('click', () => startGame());
+$('btnRestart').addEventListener('click', () => { if (S.overT > 0.5) startGame(); });
+$('btnResume').addEventListener('click', () => resumeGame());
+$('btnPauseRestart').addEventListener('click', () => startGame());
+$('btnPause').addEventListener('click', () => { if (S.phase === 'playing') pauseGame(); else if (S.phase === 'paused') resumeGame(); });
+$('btnMute').addEventListener('click', () => { Sound.ensure(); Sound.setMuted(!Sound.muted); uiMute(); });
+for (const b of document.querySelectorAll('button')) b.addEventListener('pointerdown', (e) => e.stopPropagation());
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+window.addEventListener('pagehide', () => pauseGame());
+window.addEventListener('blur', () => pauseGame());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('selectstart', (e) => { if (!(e.target && e.target.tagName === 'INPUT')) e.preventDefault(); });
+document.addEventListener('dblclick', (e) => e.preventDefault());
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('touchmove', (e) => { if (!e.target.closest('#stage') || e.target.closest('.overlay')) return; e.preventDefault(); }, { passive: false });
+for (const a of document.querySelectorAll('a.back')) {
+  a.addEventListener('click', (e) => {
+    try {
+      if (document.referrer && new URL(document.referrer).origin === location.origin) { e.preventDefault(); history.back(); }
+    } catch (err) { /* follow link */ }
+  });
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+
+// =====================================================================
+// MAIN LOOP
+// =====================================================================
+let lastT = 0;
+function frame(ts) {
+  const dt = Math.min(0.05, Math.max(0, (ts - lastT) / 1000) || 0.016);
+  lastT = ts;
+  update(dt);
+  render();
+  if (S.phase === 'title') drawMascot();
+  requestAnimationFrame(frame);
+}
+$('hLives').innerHTML = HEART.repeat(CFG.LIVES);
+uiMute(); uiPauseIcon();
+$('tBest').textContent = S.best;
+S.demo = createWorld(runBase);
+resize();
+requestAnimationFrame((ts) => { lastT = ts; requestAnimationFrame(frame); });
+
+// debug / test hooks
+window.__game = {
+  get phase() { return S.phase; },
+  get best() { return S.best; },
+  get seed() { return runBase; },
+  get state() { const w = S.world; return w ? { score: w.score, lives: w.lives, level: w.level, state: w.state, combo: w.combo, bulbs: w.bulbs, s: w.s, L: w.wire.L, x: w.x, y: w.y, held: w.held, timeLeft: w.timeLeft } : null; },
+  // safe route (the wire itself) and the ring, in client pixels
+  path() { const w = S.world; if (!w) return []; const out = []; for (let s = 0; s <= w.wire.L; s++) { const p = wirePoint(w.wire, s, w.t), q = P(p.x, p.y); out.push({ x: q[0], y: q[1] }); } return out; },
+  ring() { const w = S.world; if (!w) return null; const q = P(w.x, w.y); return { x: q[0], y: q[1] }; },
+  scale() { return VM.k; },
+  setScore(n) { if (S.world) { S.world.score = Math.max(0, Math.floor(+n || 0)); uiScore(); } },
+  forceGameOver() { if (S.phase === 'paused') resumeGame(); if (S.phase === 'playing') { release(); S.world.lives = 0; S.world.over = true; S.world.state = 'over'; S.phase = 'dying'; S.dieT = 0.25; } },
+  pause() { pauseGame(); }, resume() { resumeGame(); },
+};
+})();
+</script>
+</body>
+</html>

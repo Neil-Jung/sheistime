@@ -113,10 +113,12 @@
   // called by the game when a run ends
   window.arcadeEnd = function (score) {
     score = Math.floor(Number(score));
-    if (!isFinite(score) || score < 1) return;
+    if (!isFinite(score) || score < 0) return;
     var now = Date.now();
     if (score === lastScore && now - lastAt < 1500) return;   // ignore accidental double calls
     lastScore = score; lastAt = now;
+    fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ slug: slug }) }).catch(function () { /* offline: not counted */ });
+    if (score < 1) return;
     setTimeout(function () { if (!document.hidden) ask(score); }, 700);   // let the game-over screen draw first
   };
 })();

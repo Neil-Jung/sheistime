@@ -16,7 +16,11 @@
       body: JSON.stringify({ slug: slug, score: score, name: name }) })
       .then(function (r) {
         return r.json().catch(function () { return null; }).then(function (d) {
-          if (!r.ok) throw new Error((d && d.error) || r.status);   // 'name-blocked': the server refused this name
+          if (!r.ok) {   // 'name-blocked': the server refused this name and suggests another
+            var err = new Error((d && d.error) || r.status);
+            err.suggest = d && d.suggest;
+            throw err;
+          }
           return d;
         });
       });
@@ -45,7 +49,7 @@
     box.setAttribute('style', 'box-sizing:border-box;margin:auto;word-break:keep-all;line-height:1.35;width:min(' + (low ? 460 : 340) + 'px,100%);background:#1d2340;color:#fff;border:2px solid #ffd166;border-radius:18px;padding:' + (low ? '10px 14px' : '18px 16px 16px') + ';text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)');
     box.innerHTML = '<div style="font-size:20px;font-weight:800;margin-bottom:4px">🏆 명예의 전당에 기록을 남길까요?</div>' +
       '<div style="color:#ffd166;font-weight:800;font-size:16px;margin-bottom:8px">이번 기록 ' + score.toLocaleString('ko-KR') + '</div>' +
-      '<div style="background:rgba(255,154,162,.14);border:1px solid rgba(255,154,162,.55);border-radius:10px;padding:7px 10px;margin-bottom:10px;color:#ffc9cd;font-weight:700;font-size:13px">⚠️ 욕설·음란·혐오·정치·비방·위험한 표현은 이름으로 쓸 수 없어요.</div>';
+      '<div style="background:rgba(255,154,162,.14);border:1px solid rgba(255,154,162,.55);border-radius:10px;padding:7px 10px;margin-bottom:10px;color:#ffc9cd;font-weight:700;font-size:13px">⚠️ 욕설·음란·혐오·정치·비방·위험한 표현은 이름으로 쓸 수 없어요. 걸리면 예쁜 순우리말 이름으로 바꿔 드려요.</div>';
     var inp = document.createElement('input');
     inp.maxLength = 6; inp.placeholder = '이니셜 또는 별명 (최대 6글자)'; inp.autocomplete = 'off';
     inp.setAttribute('style', 'box-sizing:border-box;width:100%;height:46px;border-radius:12px;border:2px solid #ffd166;background:#fff;color:#111;text-align:center;font:800 18px system-ui,sans-serif');
@@ -58,9 +62,22 @@
     box.appendChild(inp); box.appendChild(msg);
     var row = document.createElement('div'); if (low) row.setAttribute('style', 'display:flex;flex-direction:row-reverse;gap:8px');
     row.appendChild(ok); row.appendChild(no); box.appendChild(row); shade.appendChild(box);
+    // shown instead of the two buttons when the name is refused: take the substitute or write another
+    var swap = document.createElement('div'); swap.style.display = 'none';
+    var yes = document.createElement('button'); yes.setAttribute('style', ok.getAttribute('style'));
+    var again = document.createElement('button'); again.textContent = '다시 쓸게요'; again.setAttribute('style', no.getAttribute('style'));
+    swap.appendChild(yes); swap.appendChild(again); box.appendChild(swap);
+    if (low) swap.setAttribute('style', 'display:none;flex-direction:row-reverse;gap:8px');
+    var suggest = '';
+    function offer(name) {
+      suggest = name || '';
+      row.style.display = suggest ? 'none' : (low ? 'flex' : ''); swap.style.display = suggest ? (low ? 'flex' : 'block') : 'none';
+      if (suggest) yes.textContent = '‘' + suggest + '’ 이름으로 남기기';
+    }
     function close() { if (shade.parentNode) shade.parentNode.removeChild(shade); asking = false; }
     function save() {
       if (busy) return;
+      offer('');
       var v = inp.value.trim().toUpperCase();
       try { v = v.normalize('NFC'); } catch (e) { /* old browser */ }
       msg.style.color = '#ff9aa2';
@@ -76,12 +93,16 @@
         msg.style.color = '#ff9aa2';
         if (e && e.message === 'name-blocked') {
           if (get('arcade.lb.name') === v) { del('arcade.lb.name'); del('arcade.lb.ok'); }
-          msg.textContent = '이 이름은 쓸 수 없어요. 다른 이름을 써 주세요';
-          try { inp.focus(); inp.select(); } catch (x) { /* ignore */ }
+          msg.textContent = e.suggest ? '이 이름은 쓸 수 없어요. 순우리말 이름으로 바꿀까요?' : '이 이름은 쓸 수 없어요. 다른 이름을 써 주세요';
+          offer(e.suggest);
+          if (!e.suggest) try { inp.focus(); inp.select(); } catch (x) { /* ignore */ }
         } else msg.textContent = '지금은 올릴 수 없어요. 잠시 뒤 다시 해 보세요';
       });
     }
     ok.addEventListener('click', save); no.addEventListener('click', close);
+    yes.addEventListener('click', function () { if (busy || !suggest) return; inp.value = suggest; save(); });
+    again.addEventListener('click', function () { offer(''); msg.textContent = ''; inp.value = ''; try { inp.focus(); } catch (x) { /* ignore */ } });
+    inp.addEventListener('input', function () { if (suggest) { offer(''); msg.textContent = ''; } });
     inp.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') save(); });
     inp.addEventListener('keyup', function (e) { e.stopPropagation(); });
     ['pointerdown', 'touchstart', 'mousedown', 'click', 'pointerup', 'touchend', 'mouseup'].forEach(function (t) { shade.addEventListener(t, function (e) { e.stopPropagation(); }); });
